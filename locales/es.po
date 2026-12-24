@@ -3670,6 +3670,12 @@ msgid "Pinned"
 msgstr "Ancladas"
 
 #: crates/glint-model/src/sidebar.rs
+#: crates/glint-views/src/components/this_pc/mod.rs
+msgid "Cloud drives"
+msgstr ""
+
+#: crates/glint-model/src/sidebar.rs
+#: crates/glint-views/src/components/this_pc/mod.rs
 msgid "Network"
 msgstr "Red"
 
@@ -3976,6 +3982,22 @@ msgstr "Desde dos esquinas"
 #: crates/glint-model/src/style.rs
 msgid "All over"
 msgstr "Por todas partes"
+
+#: crates/glint-model/src/style.rs
+msgid "Still"
+msgstr ""
+
+#: crates/glint-model/src/style.rs
+msgid "Orbit"
+msgstr ""
+
+#: crates/glint-model/src/style.rs
+msgid "Cycle colors"
+msgstr ""
+
+#: crates/glint-model/src/style.rs
+msgid "Orbit and cycle"
+msgstr ""
 
 #: crates/glint-model/src/style.rs
 #: crates/glint-views/src/components/settings/general.rs
@@ -5341,6 +5363,14 @@ msgstr "Cambiar tamaño de la barra lateral"
 #: crates/glint-ui/src/workspace/chrome.rs
 msgid "Glint: settings and more"
 msgstr "Glint: configuración y más"
+
+#: crates/glint-ui/src/workspace/chrome.rs
+msgid "Refresh all"
+msgstr ""
+
+#: crates/glint-ui/src/workspace/chrome.rs
+msgid "Refresh drives, cloud folders, search index and current folder"
+msgstr ""
 
 #. the kinds of file that Import lists: looks of Glint's window and other programs' color themes.
 #: crates/glint-ui/src/workspace/chrome.rs
@@ -8531,6 +8561,14 @@ msgstr "Subir en la barra lateral"
 #: crates/glint-views/src/components/sidebar/files.rs
 msgid "Move down in sidebar"
 msgstr "Bajar en la barra lateral"
+
+#: crates/glint-views/src/components/menus/folder.rs
+msgid "Move to Cloud drives"
+msgstr ""
+
+#: crates/glint-views/src/components/menus/folder.rs
+msgid "Move to This PC"
+msgstr ""
 
 #: crates/glint-views/src/components/menus/folder.rs
 #: crates/glint-views/src/components/sidebar/interact.rs
@@ -12105,9 +12143,14 @@ msgid "Cloud drives in the sidebar"
 msgstr "Unidades en la nube en la barra lateral"
 
 #: crates/glint-views/src/components/settings/files.rs
+#, fuzzy
+#| msgid ""
+#| "The folders of iCloud Drive, Google Drive and others on this PC, under "
+#| "This PC. A mirrored Google Drive is found only in your user folder"
 msgid ""
-"The folders of iCloud Drive, Google Drive and others on this PC, under This "
-"PC. A mirrored Google Drive is found only in your user folder"
+"The folders of iCloud Drive, Google Drive, Proton Drive and others on this "
+"PC, in the Cloud drives section. A mirrored Google Drive is found only in "
+"your user folder"
 msgstr ""
 "Las carpetas de iCloud Drive, Google Drive y otros en este equipo, dentro de "
 "Este equipo. Un Google Drive duplicado solo se busca en tu carpeta de usuario"
@@ -14458,6 +14501,10 @@ msgid "Couldn't eject {name}"
 msgstr "No se pudo expulsar {name}"
 
 #: crates/glint-views/src/components/sidebar/interact.rs
+msgid "Rename…"
+msgstr ""
+
+#: crates/glint-views/src/components/sidebar/interact.rs
 #: crates/glint-views/src/components/sidebar/mod.rs
 msgid "Places"
 msgstr "Lugares"
@@ -15263,6 +15310,14 @@ msgstr "Luz detrás de la ventana"
 #: crates/glint-views/src/components/studio/knobs.rs
 msgid "Pictures, Music and other folders each have a color"
 msgstr "Imágenes, Música y otras carpetas tienen cada una su color"
+
+#: crates/glint-views/src/components/studio/knobs.rs
+msgid "Motion of the light"
+msgstr ""
+
+#: crates/glint-views/src/components/studio/knobs.rs
+msgid "Orbits or cycles the accent colors while Glint is in front"
+msgstr ""
 
 #: crates/glint-views/src/components/studio/knobs.rs
 msgid "At nothing the window is one even color"
@@ -21406,6 +21461,14 @@ msgstr "Permitir…"
 #: crates/glint-views/src/plugins/showing.rs
 msgid "The plugin “{name}” needs {engine}, which runs its code."
 msgstr "El complemento “{name}” necesita {engine} para ejecutar su código."
+
+#~ msgid ""
+#~ "The folders of iCloud Drive, Google Drive and others on this PC, under "
+#~ "This PC. A mirrored Google Drive is found only in your user folder"
+#~ msgstr ""
+#~ "Las carpetas de iCloud Drive, Google Drive y otros en este equipo, dentro "
+#~ "de Este equipo. Un Google Drive duplicado solo se busca en tu carpeta de "
+#~ "usuario"
 
 #~ msgid "Pinned folders"
 #~ msgstr "Carpetas ancladas"

@@ -3612,6 +3612,12 @@ msgid "Pinned"
 msgstr "Sabitlenenler"
 
 #: crates/glint-model/src/sidebar.rs
+#: crates/glint-views/src/components/this_pc/mod.rs
+msgid "Cloud drives"
+msgstr ""
+
+#: crates/glint-model/src/sidebar.rs
+#: crates/glint-views/src/components/this_pc/mod.rs
 msgid "Network"
 msgstr "Ağ"
 
@@ -3918,6 +3924,22 @@ msgstr "İki köşeden"
 #: crates/glint-model/src/style.rs
 msgid "All over"
 msgstr "Her yerde"
+
+#: crates/glint-model/src/style.rs
+msgid "Still"
+msgstr ""
+
+#: crates/glint-model/src/style.rs
+msgid "Orbit"
+msgstr ""
+
+#: crates/glint-model/src/style.rs
+msgid "Cycle colors"
+msgstr ""
+
+#: crates/glint-model/src/style.rs
+msgid "Orbit and cycle"
+msgstr ""
 
 #: crates/glint-model/src/style.rs
 #: crates/glint-views/src/components/settings/general.rs
@@ -5277,6 +5299,14 @@ msgstr "Kenar çubuğunu yeniden boyutlandır"
 #: crates/glint-ui/src/workspace/chrome.rs
 msgid "Glint: settings and more"
 msgstr "Glint: ayarlar ve daha fazlası"
+
+#: crates/glint-ui/src/workspace/chrome.rs
+msgid "Refresh all"
+msgstr ""
+
+#: crates/glint-ui/src/workspace/chrome.rs
+msgid "Refresh drives, cloud folders, search index and current folder"
+msgstr ""
 
 #. the kinds of file that Import lists: looks of Glint's window and other programs' color themes.
 #: crates/glint-ui/src/workspace/chrome.rs
@@ -8451,6 +8481,14 @@ msgstr "Kenar çubuğunda yukarı taşı"
 #: crates/glint-views/src/components/sidebar/files.rs
 msgid "Move down in sidebar"
 msgstr "Kenar çubuğunda aşağı taşı"
+
+#: crates/glint-views/src/components/menus/folder.rs
+msgid "Move to Cloud drives"
+msgstr ""
+
+#: crates/glint-views/src/components/menus/folder.rs
+msgid "Move to This PC"
+msgstr ""
 
 #: crates/glint-views/src/components/menus/folder.rs
 #: crates/glint-views/src/components/sidebar/interact.rs
@@ -12020,9 +12058,14 @@ msgid "Cloud drives in the sidebar"
 msgstr "Kenar çubuğundaki bulut sürücüleri"
 
 #: crates/glint-views/src/components/settings/files.rs
+#, fuzzy
+#| msgid ""
+#| "The folders of iCloud Drive, Google Drive and others on this PC, under "
+#| "This PC. A mirrored Google Drive is found only in your user folder"
 msgid ""
-"The folders of iCloud Drive, Google Drive and others on this PC, under This "
-"PC. A mirrored Google Drive is found only in your user folder"
+"The folders of iCloud Drive, Google Drive, Proton Drive and others on this "
+"PC, in the Cloud drives section. A mirrored Google Drive is found only in "
+"your user folder"
 msgstr ""
 "iCloud Drive, Google Drive ve diğerlerinin bu bilgisayardaki klasörleri, Bu "
 "bilgisayar altında. Yansıtılan Google Drive yalnızca kullanıcı klasörünüzde "
@@ -14358,6 +14401,10 @@ msgid "Couldn't eject {name}"
 msgstr "{name} çıkarılamadı"
 
 #: crates/glint-views/src/components/sidebar/interact.rs
+msgid "Rename…"
+msgstr ""
+
+#: crates/glint-views/src/components/sidebar/interact.rs
 #: crates/glint-views/src/components/sidebar/mod.rs
 msgid "Places"
 msgstr "Konumlar"
@@ -15154,6 +15201,14 @@ msgstr "Pencerenin arkasındaki ışık"
 #: crates/glint-views/src/components/studio/knobs.rs
 msgid "Pictures, Music and other folders each have a color"
 msgstr "Resimler, Müzik ve diğer klasörlerin her birinin bir rengi var"
+
+#: crates/glint-views/src/components/studio/knobs.rs
+msgid "Motion of the light"
+msgstr ""
+
+#: crates/glint-views/src/components/studio/knobs.rs
+msgid "Orbits or cycles the accent colors while Glint is in front"
+msgstr ""
 
 #: crates/glint-views/src/components/studio/knobs.rs
 msgid "At nothing the window is one even color"
@@ -21296,6 +21351,14 @@ msgstr "İzin ver…"
 msgid "The plugin “{name}” needs {engine}, which runs its code."
 msgstr ""
 "“{name}” eklentisi, kodunu çalıştıran {engine} programına ihtiyaç duyuyor."
+
+#~ msgid ""
+#~ "The folders of iCloud Drive, Google Drive and others on this PC, under "
+#~ "This PC. A mirrored Google Drive is found only in your user folder"
+#~ msgstr ""
+#~ "iCloud Drive, Google Drive ve diğerlerinin bu bilgisayardaki klasörleri, "
+#~ "Bu bilgisayar altında. Yansıtılan Google Drive yalnızca kullanıcı "
+#~ "klasörünüzde aranır"
 
 #~ msgid "Pinned folders"
 #~ msgstr "Sabitlenmiş klasörler"
