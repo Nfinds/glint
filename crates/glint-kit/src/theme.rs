@@ -18,8 +18,8 @@
 use crate::unheard::{Unheard, unheard};
 use glint_model::store::{Accent, Backdrop, FontSize, Settings, TextWeight, Theme as ThemeSetting};
 use glint_model::style::{
-    Address, Backcloth, Buttons, Color, Drawings, Drawn, Film, Glow, GlowShape, Head, HeadCover, Mirrors, Motif, Names,
-    Rows, SheetShape, Sky, StickOn, Stickers, Strokes, Style, Texture, Tiles, Tones,
+    Address, Backcloth, Buttons, Color, Drawings, Drawn, Film, Glow, GlowMotion, GlowShape, Head, HeadCover, Mirrors,
+    Motif, Names, Rows, SheetShape, Sky, StickOn, Stickers, Strokes, Style, Texture, Tiles, Tones,
 };
 use glint_model::wallpaper::Percent;
 use gpui_kit::component::{Theme, ThemeMode, WindowDots};
@@ -644,9 +644,12 @@ pub fn picture_behind(cx: &App) -> bool {
 
 /// Whether the window's chrome has no one color at its foot that anything could fade into: it goes from one to another, or
 /// something shows through it, which is the window's material, a picture behind it, what is drawn on it, or a light from below.
+/// Whether the window's chrome is to let what is behind it show through: a light from below or all over, a moving light,
+/// a color that goes to another, a material of Windows', a picture, a pattern or a scene.
 pub fn chrome_clear(cx: &App) -> bool {
     let glow = glow(cx);
-    let lit = glow.times() > 0. && matches!(glow.shape, GlowShape::Horizon | GlowShape::Whole);
+    let lit = glow.times() > 0.
+        && (matches!(glow.shape, GlowShape::Horizon | GlowShape::Whole) || glow.motion != GlowMotion::Still);
     let turns = !window_ground(cx).is_plain() || !tokens(cx).ground.is_plain();
     lit || turns || backdrop_on(cx) || picture_behind(cx) || !texture(cx).is_none() || !scene(cx).is_none()
 }
@@ -905,6 +908,42 @@ pub fn glow(cx: &App) -> Glow {
 fn palette_on(cx: &App) -> &glint_model::style::Palette {
     let dark = turn::coming(cx).dress.sheet.dark;
     style(cx).palette(dark)
+}
+
+/// The colors a cycling glow rotates through: the palette's defined accent hues in brand wheel order, or the glow's ends.
+#[must_use]
+pub fn glow_cycle(cx: &App) -> Vec<Color> {
+    let palette = palette_on(cx);
+    let h = &palette.hues;
+    let from_hues: Vec<Color> = [h.blue, h.purple, h.red, h.orange, h.green, h.teal, h.yellow, h.pink]
+        .into_iter()
+        .flatten()
+        .collect();
+    if from_hues.len() >= 2 {
+        return from_hues;
+    }
+    let (first, second) = glow_colors(cx);
+    if first != second {
+        return vec![first, second];
+    }
+    let base = glint_model::style::Hsv::of(first, glint_model::style::Hsv::default());
+    [0., 90., 180., 270.]
+        .into_iter()
+        .map(|shift| {
+            glint_model::style::Hsv {
+                hue: (base.hue + shift) % 360.,
+                saturation: base.saturation.max(0.55),
+                value: base.value.max(0.75),
+            }
+            .color()
+        })
+        .collect()
+}
+
+/// Updates only the live accent tokens (primary, ring, selected wash, glint sweep) without disturbing `settled(cx)` or
+/// re-rasterizing cached SVGs.
+pub fn pulse_accent(accent: Color, second: Color, cx: &mut App) {
+    turn::pulse_accent(cx, of_color(accent), of_color(second));
 }
 
 /// The two colors the light behind the window goes between, where it has its own.

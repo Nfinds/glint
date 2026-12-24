@@ -144,6 +144,41 @@ fn step(cx: &mut App) -> bool {
     t >= 1.
 }
 
+/// Smoothly updates the live accent tokens on screen without modifying `coming(cx)` / `settled(cx)`.
+/// Skips while a full theme transition is active so the two never fight.
+pub(super) fn pulse_accent(cx: &mut App, accent: Hsla, second: Hsla) {
+    if !cx.has_global::<Shown>() {
+        return;
+    }
+    if !matches!(
+        super::glow(cx).motion,
+        glint_model::style::GlowMotion::Cycle | glint_model::style::GlowMotion::Prism
+    ) {
+        return;
+    }
+    let shown = cx.global_mut::<Shown>();
+    if shown.turn.is_some() {
+        return;
+    }
+    let apply = |t: &mut Tokens| {
+        let primary = super::as_color(accent).readable_on(super::as_color(t.background), 3.0);
+        let primary_hsla = super::of_color(primary);
+        t.primary = primary_hsla;
+        t.ring = primary_hsla;
+        t.primary_foreground = super::text_on(primary.0);
+        t.selected = primary_hsla.opacity(t.selected.a);
+        t.selected_hover = primary_hsla.opacity(t.selected_hover.a);
+        t.glint_from = primary_hsla;
+        t.glint_to = second;
+    };
+    apply(&mut shown.colors.dress.sheet);
+    for part in shown.colors.dress.parts.iter_mut().flatten() {
+        apply(part);
+    }
+    let colors = shown.colors.clone();
+    super::wear(cx, &colors, |_| ());
+}
+
 impl Colors {
     /// `dress` and what goes with it, over a `material` of Windows' or a `picture` behind the window. A window whose color
     /// was `chosen` has nearly all of it over the material, which else would gray it.

@@ -5,14 +5,28 @@ use super::tiled::stretched;
 use super::{Held, MadeCache, Named, byte, dotted, keep};
 use crate::theme::{self, Tokens};
 use glint_model::num::{nearest_f32, saturating_u8, saturating_u16};
-use glint_model::style::{Color, Glow, GlowFrom, GlowShape};
-use gpui_kit::{Corners, Hsla, IntoElement, Pixels, RenderImage};
-use std::cell::RefCell;
+use glint_model::style::{Color, Glow, GlowFrom, GlowMotion, GlowShape};
+use gpui_kit::prelude::*;
+use gpui_kit::{AnyElement, App, Bounds, Corners, Hsla, IntoElement, Pixels, RenderImage, Window, WindowId, canvas};
+use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
+use std::f32::consts::TAU;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// The light's picture is this many pixels; the window stretches it over itself (it is all soft slopes).
 const WIDE: u32 = 144;
 const HIGH: u32 = 90;
+/// Size of the live moving glow texture (~13 KB; bilinear GPU stretch is indistinguishable for soft radial light).
+const LIVE_WIDE: u32 = 72;
+const LIVE_HIGH: u32 = 45;
+/// Full orbit period and full color-cycle period in seconds (slow ambient luxury, never distracting).
+const ORBIT_SECS: f32 = 28.;
+const CYCLE_SECS: f32 = 36.;
+/// Step interval for ambient motion (~20 fps).
+const LIVE_STEP: Duration = Duration::from_millis(50);
+/// Pauses longer than this do not jump the orbit or cycle forward.
+const LONGEST_STEP: f32 = 0.25;
 
 /// How strong the light of a place or of the accent is where it is strongest, at the strength Glint has.
 const STRONG: f32 = 0.16;
@@ -25,13 +39,24 @@ const READS_QUIETLY: f64 = 3.;
 /// The bytes of lights to keep: what a person drags a color or a strength through is let go again.
 const KEPT: usize = 3 << 20;
 
+#[derive(Default)]
+struct LiveState {
+    image: Option<Arc<RenderImage>>,
+    evicted: Vec<Arc<RenderImage>>,
+    last_render: Option<Instant>,
+}
+
 thread_local! {
     static LIGHTS: RefCell<MadeCache<Light>> = RefCell::new(MadeCache::within(KEPT));
+    static CLOCK: Cell<(Option<Instant>, f32)> = const { Cell::new((None, 0.)) };
+    static WAITING: RefCell<HashSet<WindowId>> = RefCell::default();
+    static LIVE: RefCell<LiveState> = RefCell::default();
 }
 
 /// Starts a frame for the lights, as [`super::take_evicted`] does for the other pictures.
 pub(super) fn begin_frame(evicted: &mut Vec<Arc<RenderImage>>) {
     LIGHTS.with(|lights| lights.borrow_mut().begin_frame(evicted));
+    LIVE.with(|live| evicted.append(&mut live.borrow_mut().evicted));
 }
 
 /// The light behind a window.
@@ -98,6 +123,74 @@ impl Light {
         stretched(self.picture(), round)
     }
 
+    /// Ambient orbiting and/or color-cycling light over the window. Stops cleanly when unfocused or when animations are off.
+    #[must_use]
+    pub fn over_all_moving(
+        self,
+        motion: GlowMotion,
+        cycle: Vec<Color>,
+        round: Corners<Pixels>,
+        glow: Glow,
+        t: Tokens,
+    ) -> AnyElement {
+        let most = f64::from(if glow.from == GlowFrom::Own { STRONG_OWN } else { STRONG } * glow.times());
+        let paint = move |bounds: Bounds<Pixels>, (): (), window: &mut Window, cx: &mut App| {
+            let still = cx.reduce_motion() || !window.is_window_active();
+            let now = Instant::now();
+            let time = passed(now, still);
+            let cycles = matches!(motion, GlowMotion::Cycle | GlowMotion::Prism) && !cycle.is_empty();
+            let orbits = matches!(motion, GlowMotion::Orbit | GlowMotion::Prism);
+            let (first, second) = if cycles {
+                let phase = (time / CYCLE_SECS).rem_euclid(1.);
+                (sample_cycle(&cycle, phase), sample_cycle(&cycle, phase + 0.38))
+            } else {
+                self.colors
+            };
+            let s0 = saturating_u8((as_much(first, &t, most) * 255.).round());
+            let s1 = saturating_u8((as_much(second, &t, most) * 255.).round());
+            let angle = if orbits { (time / ORBIT_SECS) * TAU } else { 0. };
+            let picture = LIVE.with(|live| {
+                let mut live = live.borrow_mut();
+                let stale = live
+                    .last_render
+                    .is_none_or(|last| now.saturating_duration_since(last) >= LIVE_STEP);
+                if stale || live.image.is_none() {
+                    let made = dotted(LIVE_WIDE, LIVE_HIGH, |col, row| {
+                        let across = middle(col, LIVE_WIDE);
+                        let x = if self.right { 1. - across } else { across };
+                        let y = middle(row, LIVE_HIGH);
+                        let (much, along) = if orbits {
+                            shone_orbit(angle, x, y)
+                        } else {
+                            shone(self.shape, x, y)
+                        };
+                        let Color(c0) = first;
+                        let Color(c1) = second;
+                        let part = |i: usize| between(c0[i], c1[i], along);
+                        let (from, to) = (f32::from(s0), f32::from(s1));
+                        let alpha = saturating_u8((much * (from + (to - from) * along)).round());
+                        [part(2), part(1), part(0), alpha]
+                    });
+                    if let Some(old) = live.image.replace(made) {
+                        live.evicted.push(old);
+                    }
+                    live.last_render = Some(now);
+                }
+                live.image.clone()
+            });
+            if let Some(picture) = picture
+                && let Err(e) = window.paint_image(bounds, bounds, round, picture, 0, false)
+            {
+                glint_core::crash::note(format_args!("can't draw moving light: {e:#}"));
+            }
+            if !still {
+                let pulse = cycles.then_some((first, second));
+                step_after(LIVE_STEP, pulse, window, cx);
+            }
+        };
+        canvas(|_, _, _| (), paint).size_full().into_any_element()
+    }
+
     /// Its picture, to be stretched over the window. Made once.
     fn picture(self) -> Arc<RenderImage> {
         if let Held::Picture(kept) = LIGHTS.with(|lights| lights.borrow_mut().get(self)) {
@@ -146,6 +239,70 @@ fn between(a: u8, b: u8, along: f32) -> u8 {
 /// One at 0, and from there down as a bell does; about a third is left at `reach`.
 fn bell(off: f32, reach: f32) -> f32 {
     (-(off / reach).powi(2)).exp()
+}
+
+/// Two opposing ambient corner orbs that slowly orbit the perimeter, keeping the center pitch-black on OLED.
+fn shone_orbit(angle: f32, x: f32, y: f32) -> (f32, f32) {
+    let (s, c) = angle.sin_cos();
+    let (x1, y1) = (0.5 + 0.56 * c, 0.5 + 0.56 * s);
+    let (x2, y2) = (0.5 - 0.56 * c, 0.5 - 0.56 * s);
+    let first = bell((x - x1).hypot((y - y1) * 0.85), 0.46);
+    let second = bell((x - x2).hypot((y - y2) * 0.85), 0.46);
+    let much = first + second - first * second;
+    (much, second / (first + second).max(f32::EPSILON))
+}
+
+/// Smoothly samples a looping list of colors using gamma-correct sRGB interpolation.
+fn sample_cycle(colors: &[Color], phase: f32) -> Color {
+    let len = colors.len();
+    if len == 0 {
+        return Color::WHITE;
+    }
+    if len == 1 {
+        return colors[0];
+    }
+    let pos = phase.rem_euclid(1.) * nearest_f32(len);
+    let i = usize::from(saturating_u16(f64::from(pos.floor()))) % len;
+    let j = (i + 1) % len;
+    let frac = pos - pos.floor();
+    let Color(a) = colors[i];
+    let Color(b) = colors[j];
+    Color([
+        between(a[0], b[0], frac),
+        between(a[1], b[1], frac),
+        between(a[2], b[2], frac),
+    ])
+}
+
+/// Elapsed animation seconds while active.
+fn passed(now: Instant, still: bool) -> f32 {
+    let (last, time) = CLOCK.get();
+    if still {
+        CLOCK.set((None, time));
+        return time;
+    }
+    let step = last.map_or(0., |last| now.saturating_duration_since(last).as_secs_f32());
+    let time = time + if step > LONGEST_STEP { 0. } else { step };
+    CLOCK.set((Some(now), time));
+    time
+}
+
+/// Schedules the next ambient frame and optionally updates the live UI accent colors in phase outside of paint.
+fn step_after(pause: Duration, pulse: Option<(Color, Color)>, window: &Window, cx: &App) {
+    let handle = window.window_handle();
+    let id = handle.window_id();
+    if !WAITING.with_borrow_mut(|waiting| waiting.insert(id)) {
+        return;
+    }
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(pause).await;
+        WAITING.with_borrow_mut(|waiting| waiting.remove(&id));
+        if let Some((first, second)) = pulse {
+            cx.update(|cx| theme::pulse_accent(first, second, cx));
+        }
+        let _closed = handle.update(cx, |_, window, _| window.refresh());
+    })
+    .detach();
 }
 
 /// How much of the light of `shape` there is at (`x`, `y`), from 0 to 1, and how far it is from its first color to its
@@ -288,6 +445,24 @@ mod tests {
             None
         );
         assert!(Light::of(own(GlowShape::Lamp), TWO, theme::hsl(0., 0., 50.), &t, false).is_some());
+    }
+
+    #[test]
+    fn sample_cycle_loops_smoothly_and_orbit_keeps_center_dark() {
+        let stops = [
+            Color([0x2f, 0x5b, 0xea]),
+            Color([0x7a, 0x4f, 0xe0]),
+            Color([0xc0, 0x28, 0x3d]),
+        ];
+        assert_eq!(sample_cycle(&stops, 0.), stops[0]);
+        assert_eq!(sample_cycle(&stops, 1.), stops[0]);
+        assert_eq!(sample_cycle(&stops, 1. / 3.), stops[1]);
+        let (center_0, _) = shone_orbit(0., 0.5, 0.5);
+        let (edge_0, _) = shone_orbit(0., 1., 0.5);
+        assert!(
+            edge_0 > center_0,
+            "orbit peaks near perimeter: edge={edge_0}, center={center_0}"
+        );
     }
 
     /// Writes the lights for a few places as pictures to look at: `GLINT_ART_DUMP=<folder> cargo test -p glint-kit

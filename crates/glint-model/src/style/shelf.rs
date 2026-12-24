@@ -1,7 +1,7 @@
 //! The shelf that the community's themes stand on: what is known of each, how one is found, and in what order they stand.
 
 use super::make::{self, folded, oklch::Oklch};
-use super::{Color, Fill, Listed, Palette, Scene, Shade, ThemeFile, choice};
+use super::{Color, Fill, GlowMotion, Listed, Palette, Scene, Shade, ThemeFile, choice};
 use crate::english;
 use crate::store::Theme;
 use serde::{Deserialize, Serialize};
@@ -69,7 +69,9 @@ impl Facts {
         };
         let (style, shades) = (&theme.style, theme.shades());
         let mut words = Vec::new();
-        let moves = [(by_day, false), (by_night, true)].map(|(is_made, dark)| is_made && !style.sky_in(dark).is_none());
+        let glow_moves = !style.glow.strength.is_none() && style.glow.motion != GlowMotion::Still;
+        let moves = [(by_day, false), (by_night, true)]
+            .map(|(is_made, dark)| is_made && (!style.sky_in(dark).is_none() || glow_moves));
         // What only the other mode has nobody sees.
         for (is_made, dark, mode) in [(by_day, false, english!("Light")), (by_night, true, english!("Dark"))] {
             if !is_made {

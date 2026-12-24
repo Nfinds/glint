@@ -12,8 +12,8 @@ use crate::{i18n, t};
 use glint_model::store::Settings;
 use glint_model::style::{
     Address, BarAlign, BarEdge, BarFill, BarShape, BarWords, Buttons, Corners, Density, Depth, Film, GlowFrom,
-    GlowShape, HeadAlign, HeadCase, HeadCover, HeadSize, HeadWeight, Icons, Lines, Marks, Mirrors, Motion, Names,
-    Pattern, Rows, Scene, SheetShape, SidebarAt, Strokes, TabsAt, Tiles, Tones, Weather,
+    GlowMotion, GlowShape, HeadAlign, HeadCase, HeadCover, HeadSize, HeadWeight, Icons, Lines, Marks, Mirrors, Motion,
+    Names, Pattern, Rows, Scene, SheetShape, SidebarAt, Strokes, TabsAt, Tiles, Tones, Weather,
 };
 use glint_model::wallpaper::Percent;
 
@@ -465,6 +465,7 @@ const OF_WINDOW: &[&str] = &[
     "glow-from",
     "color-glow",
     "glow-shape",
+    "glow-motion",
     "glow",
     "see-through",
 ];
@@ -574,6 +575,14 @@ pub(crate) static LIGHT: Section = Section {
             None,
             GlowShape,
             glow.shape,
+            Shown::Words
+        ),
+        pick!(
+            "glow-motion",
+            t!("Motion of the light"),
+            Some(t!("Orbits or cycles the accent colors while Glint is in front")),
+            GlowMotion,
+            glow.motion,
             Shown::Words
         ),
         level!(

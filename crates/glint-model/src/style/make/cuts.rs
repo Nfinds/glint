@@ -3,9 +3,9 @@
 
 use super::super::{
     Address, Backcloth, Bar, BarAlign, BarEdge, BarFill, BarShape, BarWords, Buttons, Corners, Density, Depth, Drawn,
-    Film, Glow, GlowFrom, GlowShape, Head, HeadAlign, HeadCase, HeadCover, HeadSize, HeadWeight, Icons, Lines, Marks,
-    Motif, Motion, Names, Pattern, Role, Rounds, Rows, Scene, SheetShape, SidebarAt, Sky, Strokes, Style, TabsAt,
-    Texture, ThemeFile, Tiles, Tones, Weather,
+    Film, Glow, GlowFrom, GlowMotion, GlowShape, Head, HeadAlign, HeadCase, HeadCover, HeadSize, HeadWeight, Icons,
+    Lines, Marks, Motif, Motion, Names, Pattern, Role, Rounds, Rows, Scene, SheetShape, SidebarAt, Sky, Strokes, Style,
+    TabsAt, Texture, ThemeFile, Tiles, Tones, Weather,
 };
 use super::dice::Dice;
 use super::families::Family;
@@ -576,6 +576,7 @@ impl Cut for Scenery {
             from: self.from,
             strength: Percent::new(self.light.1),
             shape: self.light.0,
+            motion: GlowMotion::default(),
             through: Percent::new(self.through),
         };
         style.scene = Backcloth {
