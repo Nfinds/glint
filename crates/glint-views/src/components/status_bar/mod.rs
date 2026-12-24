@@ -188,6 +188,10 @@ impl StatusBar {
             cx.observe(&usage, |_, _, cx| cx.notify()),
             cx.observe(&model, |this: &mut Self, model, cx| {
                 this.index_info = model.read(cx).info().cloned();
+                if let Some(info) = &this.index_info {
+                    let search = info.to_search_index();
+                    this.explorer.update(cx, |e, cx| e.set_search_index(Some(search), cx));
+                }
                 cx.notify();
             }),
             // A thumbnail that arrives changes the thumbnails' line.
@@ -199,6 +203,10 @@ impl StatusBar {
         }
         // A bar made once the model has answered starts from that answer, as the model won't say it again.
         let index_info = model.read(cx).info().cloned();
+        if let Some(info) = &index_info {
+            let search = info.to_search_index();
+            explorer.update(cx, |e, cx| e.set_search_index(Some(search), cx));
+        }
         StatusBar {
             explorer,
             index: model,
