@@ -55,7 +55,7 @@ use glint_model::plugins::Plugin;
 use glint_model::sidebar::{SidebarPart, SidebarSection};
 use glint_model::store::{CloudSettings, PinKind, PinnedSet, RemoteConnection, SavedSearch};
 use order::Landing;
-pub use order::{DraggedPlace, place_is_dragged};
+pub use order::{DraggedPlace, move_drive, place_is_dragged, put_drive};
 use rows::{
     Inputs, Label, LabelRow, Line, Offer, Row, Tiled, build_edit_rows, build_rows, is_label, lines as lay_out,
     shown_labels, shown_tags,
@@ -207,6 +207,9 @@ struct Seen {
     folded: Vec<String>,
     hidden: Vec<String>,
     order: Vec<String>,
+    drive_order: Vec<String>,
+    drive_sections: BTreeMap<String, String>,
+    section_names: BTreeMap<String, String>,
     pinned: Vec<Location>,
     pinned_files: Vec<Location>,
     pin_names: BTreeMap<String, String>,
@@ -520,7 +523,7 @@ impl Sidebar {
                 listing,
             )
         };
-        let (switches, tiles, folded, hidden, order, labels, exclusions) = {
+        let (switches, tiles, folded, hidden, order, drive_order, drive_sections, section_names, labels, exclusions) = {
             let s = state::settings(cx);
             (
                 Switches {
@@ -532,6 +535,9 @@ impl Sidebar {
                 s.sidebar_folded.clone(),
                 s.sidebar_hidden.clone(),
                 s.sidebar_order.clone(),
+                s.sidebar_drive_order.clone(),
+                s.sidebar_drive_sections.clone(),
+                s.sidebar_section_names.clone(),
                 s.labels.clone(),
                 s.find_exclusions.clone(),
             )
@@ -560,6 +566,9 @@ impl Sidebar {
             folded,
             hidden,
             order,
+            drive_order,
+            drive_sections,
+            section_names,
             pinned,
             pinned_files,
             pin_names,
@@ -635,7 +644,7 @@ impl Sidebar {
                         self.shown_clouds(now)
                             .iter()
                             .map(|c| into_text(&c.path))
-                            .filter(|c| !now.hidden.contains(c)),
+                            .filter(|c| !now.hidden.iter().any(|code| code.eq_ignore_ascii_case(c))),
                     )
                     .collect();
                 self.reveal_in_tree(&now.location.text(), &roots, cx);
@@ -685,6 +694,9 @@ impl Sidebar {
             folded: &now.folded,
             hidden: &now.hidden,
             order: &now.order,
+            drive_order: &now.drive_order,
+            drive_sections: &now.drive_sections,
+            section_names: &now.section_names,
             tree: &self.tree,
             counts: &self.counts,
             offer: self.offer.as_ref(),
@@ -745,6 +757,9 @@ impl Sidebar {
             && seen.folded == s.sidebar_folded
             && seen.hidden == s.sidebar_hidden
             && seen.order == s.sidebar_order
+            && seen.drive_order == s.sidebar_drive_order
+            && seen.drive_sections == s.sidebar_drive_sections
+            && seen.section_names == s.sidebar_section_names
             && seen.exclusions == s.find_exclusions
     }
 
@@ -991,7 +1006,11 @@ pub(super) fn ring(t: &Tokens, focused: bool) -> Hsla {
 /// What a title, a place or a folder is called (the drag picture's words).
 fn row_name(row: &Row) -> String {
     match row {
-        Row::Heading { section, .. } => t!(section.title()).to_string(),
+        Row::Heading {
+            section, custom_name, ..
+        } => custom_name
+            .as_ref()
+            .map_or_else(|| t!(section.title()).to_string(), ToString::to_string),
         Row::Edit(edit) => row_name(&edit.row),
         Row::Place(p) => match &p.label {
             Label::Fixed(text) => t!(*text).to_string(),

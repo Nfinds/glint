@@ -72,6 +72,8 @@ pub(super) struct Place {
     pub gutter: bool,
     /// Drawn as a tile, two to a line (Quick access, unless it is shown as a list).
     pub tile: bool,
+    /// The other section a drive letter can be moved between (`ThisPc` <-> `CloudDrives`).
+    pub other_section: Option<SidebarSection>,
 }
 
 /// How a place came into the sidebar.
@@ -262,6 +264,8 @@ pub(super) enum Row {
     /// A section's title; with a place it is a button that opens it (This PC's).
     Heading {
         section: SidebarSection,
+        /// Optional user-chosen heading title.
+        custom_name: Option<SharedString>,
         link: Option<Location>,
         active: bool,
         first: bool,
@@ -474,6 +478,12 @@ pub(super) struct Inputs<'a> {
     pub hidden: &'a [String],
     /// The sections' order, by their codes (`settings.sidebar_order`).
     pub order: &'a [String],
+    /// Drives and cloud folders in the order the person put them in (`settings.sidebar_drive_order`).
+    pub drive_order: &'a [String],
+    /// Manual section overrides for drive letters (`settings.sidebar_drive_sections`).
+    pub drive_sections: &'a BTreeMap<String, String>,
+    /// Custom titles for sidebar sections (`settings.sidebar_section_names`).
+    pub section_names: &'a BTreeMap<String, String>,
     pub tree: &'a Tree,
     /// Saved searches' counts, by [`count_key`].
     pub counts: &'a HashMap<String, String>,
@@ -551,6 +561,7 @@ pub(super) fn build_rows(i: &Inputs) -> Vec<Row> {
             SidebarSection::QuickAccess => push_quick_access(&mut rows, i),
             SidebarSection::Pinned => push_pinned(&mut rows, i),
             SidebarSection::ThisPc => push_this_pc(&mut rows, i),
+            SidebarSection::CloudDrives => push_cloud_drives(&mut rows, i),
             SidebarSection::Network => push_network(&mut rows, i),
             SidebarSection::Linux => push_linux(&mut rows, i),
             SidebarSection::Plugins => push_plugins(&mut rows, i),
@@ -592,7 +603,12 @@ pub(super) fn build_edit_rows(i: &Inputs) -> Vec<Row> {
         let row = Box::new(row);
         rows.push(Row::Edit(Edit { row, part, shown }));
     }
-    if !i.hidden.is_empty() || !i.order.is_empty() {
+    if !i.hidden.is_empty()
+        || !i.order.is_empty()
+        || !i.drive_order.is_empty()
+        || !i.drive_sections.is_empty()
+        || !i.section_names.is_empty()
+    {
         rows.push(Row::Reset);
     }
     rows
@@ -644,10 +660,14 @@ impl Inputs<'_> {
         pins.iter().filter(there).collect()
     }
 
-    /// The drives of `section` that are wanted there.
+    /// The drives of `section` that are wanted there, in the user's saved order.
     fn drives_of(&self, section: SidebarSection) -> Vec<&Drive> {
-        let wanted = |d: &&Drive| section_of(d.kind) == section && !self.hidden.contains(&d.path);
-        self.drives.iter().filter(wanted).collect()
+        let wanted = |d: &&Drive| {
+            section_of_drive(d, self.drive_sections) == section
+                && !self.hidden.iter().any(|code| code.eq_ignore_ascii_case(&d.path))
+        };
+        let items: Vec<&Drive> = self.drives.iter().filter(wanted).collect();
+        glint_model::sidebar::order_drives(items, |d| d.path.as_str(), self.drive_order)
     }
 }
 
@@ -685,6 +705,7 @@ fn offered(i: &Inputs, folder: &Location) -> Place {
         added: Some(Added::Offered),
         gutter: i.folder_tree,
         tile: false,
+        other_section: None,
     }
 }
 
@@ -707,6 +728,7 @@ fn push_quick_access(rows: &mut Vec<Row>, i: &Inputs) {
     let folded = i.is_folded(SidebarSection::QuickAccess);
     rows.push(Row::Heading {
         section: SidebarSection::QuickAccess,
+        custom_name: custom_title(SidebarSection::QuickAccess, i.section_names),
         link: None,
         active: false,
         first: false,
@@ -729,6 +751,7 @@ fn push_quick_access(rows: &mut Vec<Row>, i: &Inputs) {
             added: None,
             gutter: i.folder_tree && !tile,
             tile,
+            other_section: None,
         })
     };
     if recent {
@@ -764,6 +787,7 @@ fn push_quick_access(rows: &mut Vec<Row>, i: &Inputs) {
             added: None,
             gutter: i.folder_tree && !tile,
             tile,
+            other_section: None,
         }));
         if tree.is_some() {
             push_kids(rows, i, &place, 0);
@@ -788,6 +812,7 @@ fn push_pinned(rows: &mut Vec<Row>, i: &Inputs) {
     let tile = tiles == Some(true);
     rows.push(Row::Heading {
         section: SidebarSection::Pinned,
+        custom_name: custom_title(SidebarSection::Pinned, i.section_names),
         link: None,
         active: false,
         first: false,
@@ -827,6 +852,7 @@ fn push_files(rows: &mut Vec<Row>, i: &Inputs, files: &[&Location], tile: bool) 
             added: Some(Added::Pin),
             gutter: i.folder_tree && !tile,
             tile,
+            other_section: None,
         })
     }));
 }
@@ -852,17 +878,19 @@ fn push_pin(rows: &mut Vec<Row>, i: &Inputs, p: &Location, tile: bool) {
         added: Some(Added::Pin),
         gutter: i.folder_tree && !tile,
         tile,
+        other_section: None,
     }));
     if tree.is_some() {
         push_kids(rows, i, p, 0);
     }
 }
 
-/// This PC: its title opens it; the drives in it; the cloud drives; the Recycle Bin.
+/// This PC: its title opens it; the drives in it; the Recycle Bin.
 fn push_this_pc(rows: &mut Vec<Row>, i: &Inputs) {
     let folded = i.is_folded(SidebarSection::ThisPc);
     rows.push(Row::Heading {
         section: SidebarSection::ThisPc,
+        custom_name: custom_title(SidebarSection::ThisPc, i.section_names),
         link: Some(Location::default()),
         active: i.location.is_this_pc(),
         first: false,
@@ -873,10 +901,7 @@ fn push_this_pc(rows: &mut Vec<Row>, i: &Inputs) {
         return;
     }
     for d in i.drives_of(SidebarSection::ThisPc) {
-        push_drive(rows, i, d);
-    }
-    for cloud in i.clouds {
-        push_cloud(rows, i, cloud);
+        push_drive_as(rows, i, d, Glyph::Drive(d.kind), Some(SidebarSection::CloudDrives));
     }
     if i.shows(&SidebarPart::RecycleBin) {
         rows.push(Row::Place(Place {
@@ -891,23 +916,88 @@ fn push_this_pc(rows: &mut Vec<Row>, i: &Inputs) {
             added: None,
             gutter: i.folder_tree,
             tile: false,
+            other_section: None,
         }));
     }
 }
 
-/// The section a drive is in: its own where it is another computer's or a Linux system's.
-fn section_of(kind: DriveKind) -> SidebarSection {
-    match kind {
-        DriveKind::Network => SidebarSection::Network,
-        DriveKind::Wsl => SidebarSection::Linux,
-        DriveKind::Fixed | DriveKind::Removable | DriveKind::Cdrom | DriveKind::Ram | DriveKind::Unknown => {
-            SidebarSection::ThisPc
+/// Cloud drives: mounted virtual cloud drives and registered cloud folders, unified in the user's saved order.
+fn push_cloud_drives(rows: &mut Vec<Row>, i: &Inputs) {
+    enum CloudItem<'a> {
+        Drive(&'a Drive),
+        Folder(&'a CloudDrive, Location, String),
+    }
+
+    impl CloudItem<'_> {
+        fn key(&self) -> &str {
+            match self {
+                Self::Drive(d) => d.path.as_str(),
+                Self::Folder(_, _, text) => text.as_str(),
+            }
+        }
+    }
+
+    let drives = i.drives_of(SidebarSection::CloudDrives);
+    let mut items: Vec<CloudItem<'_>> = drives.iter().copied().map(CloudItem::Drive).collect();
+    for cloud in i.clouds {
+        let place = Location::from_path(&cloud.path);
+        let text = place.text().into_owned();
+        if !i.shows(&SidebarPart::Drive(text.clone())) {
+            continue;
+        }
+        if i.drives.iter().any(|d| Location::parse(&d.path).same(&place)) {
+            continue;
+        }
+        items.push(CloudItem::Folder(cloud, place, text));
+    }
+    if items.is_empty() {
+        return;
+    }
+    let folded = i.is_folded(SidebarSection::CloudDrives);
+    rows.push(heading(SidebarSection::CloudDrives, Some(folded), i.section_names));
+    if folded {
+        return;
+    }
+    let ordered = glint_model::sidebar::order_drives(items, CloudItem::key, i.drive_order);
+    for item in ordered {
+        match item {
+            CloudItem::Drive(d) => push_drive_as(rows, i, d, Glyph::Cloud, Some(SidebarSection::ThisPc)),
+            CloudItem::Folder(cloud, place, text) => push_cloud(rows, i, cloud, &place, text),
         }
     }
 }
 
+/// The section a drive belongs to before applying any user override.
+pub(super) fn default_section_of_drive(d: &Drive) -> SidebarSection {
+    match d.kind {
+        DriveKind::Network => SidebarSection::Network,
+        DriveKind::Wsl => SidebarSection::Linux,
+        DriveKind::Fixed | DriveKind::Removable | DriveKind::Cdrom | DriveKind::Ram | DriveKind::Unknown => {
+            if glint_model::sidebar::is_cloud_drive(
+                matches!(d.kind, DriveKind::Fixed | DriveKind::Unknown),
+                &d.fs,
+                &d.label,
+            ) {
+                SidebarSection::CloudDrives
+            } else {
+                SidebarSection::ThisPc
+            }
+        }
+    }
+}
+
+/// The section a drive belongs to after applying any manual override (`settings.sidebar_drive_sections`).
+pub(super) fn section_of_drive(d: &Drive, overrides: &BTreeMap<String, String>) -> SidebarSection {
+    glint_model::sidebar::drive_section(&d.path, default_section_of_drive(d), overrides)
+}
+
 /// A drive, with the folders open in its tree.
 fn push_drive(rows: &mut Vec<Row>, i: &Inputs, d: &Drive) {
+    push_drive_as(rows, i, d, Glyph::Drive(d.kind), None);
+}
+
+/// A drive drawn with `glyph`, optionally movable between `ThisPc` and `CloudDrives`.
+fn push_drive_as(rows: &mut Vec<Row>, i: &Inputs, d: &Drive, glyph: Glyph, other_section: Option<SidebarSection>) {
     // glint-core names a drive's root as text.
     let place = Location::parse(&d.path);
     let name = drive_name(d);
@@ -919,7 +1009,7 @@ fn push_drive(rows: &mut Vec<Row>, i: &Inputs, d: &Drive) {
         i.tree_of(&place)
     };
     rows.push(Row::Place(Place {
-        glyph: Glyph::Drive(d.kind),
+        glyph,
         label: Label::Plain(name.clone().into()),
         location: place.clone(),
         active: i.here(&place),
@@ -930,6 +1020,7 @@ fn push_drive(rows: &mut Vec<Row>, i: &Inputs, d: &Drive) {
         added: None,
         gutter: i.folder_tree,
         tile: false,
+        other_section,
     }));
     if tree.is_some() {
         push_kids(rows, i, &place, 0);
@@ -937,28 +1028,25 @@ fn push_drive(rows: &mut Vec<Row>, i: &Inputs, d: &Drive) {
 }
 
 /// A cloud drive's folder, with the folders open in its tree.
-fn push_cloud(rows: &mut Vec<Row>, i: &Inputs, cloud: &CloudDrive) {
-    let place = Location::from_path(&cloud.path);
-    if !i.shows(&SidebarPart::Drive(place.text().into_owned())) {
-        return;
-    }
-    let tree = i.tree_of(&place);
+fn push_cloud(rows: &mut Vec<Row>, i: &Inputs, cloud: &CloudDrive, place: &Location, text: String) {
+    let tree = i.tree_of(place);
     rows.push(Row::Place(Place {
         glyph: Glyph::Cloud,
         label: Label::Plain(cloud.name.clone().into()),
         location: place.clone(),
-        active: i.here(&place),
+        active: i.here(place),
         // The tooltip shows the path as text.
-        detail: place.text().into_owned().into(),
+        detail: text.into(),
         tree,
         capacity: None,
         eject: None,
         added: None,
         gutter: i.folder_tree,
         tile: false,
+        other_section: None,
     }));
     if tree.is_some() {
-        push_kids(rows, i, &place, 0);
+        push_kids(rows, i, place, 0);
     }
 }
 
@@ -977,7 +1065,7 @@ fn push_network(rows: &mut Vec<Row>, i: &Inputs) {
         return;
     }
     let folded = i.is_folded(SidebarSection::Network);
-    rows.push(heading(SidebarSection::Network, Some(folded)));
+    rows.push(heading(SidebarSection::Network, Some(folded), i.section_names));
     if folded {
         return;
     }
@@ -999,6 +1087,7 @@ fn push_network(rows: &mut Vec<Row>, i: &Inputs) {
             added: Some(Added::Connection(r.id.clone())),
             gutter: i.folder_tree,
             tile: false,
+            other_section: None,
         }));
         if tree.is_some() {
             push_kids(rows, i, place, 0);
@@ -1017,7 +1106,7 @@ fn push_linux(rows: &mut Vec<Row>, i: &Inputs) {
         return;
     }
     let folded = i.is_folded(SidebarSection::Linux);
-    rows.push(heading(SidebarSection::Linux, Some(folded)));
+    rows.push(heading(SidebarSection::Linux, Some(folded), i.section_names));
     for d in systems.into_iter().filter(|_| !folded) {
         push_drive(rows, i, d);
     }
@@ -1026,7 +1115,7 @@ fn push_linux(rows: &mut Vec<Row>, i: &Inputs) {
 fn push_labels(rows: &mut Vec<Row>, i: &Inputs) {
     // The labels are one line of dots under their title (the view lays them so), so there is nothing to fold.
     if !i.labels.is_empty() {
-        rows.push(heading(SidebarSection::Labels, None));
+        rows.push(heading(SidebarSection::Labels, None, i.section_names));
         rows.extend(i.labels.iter().cloned().map(Row::Label));
     }
 }
@@ -1034,7 +1123,7 @@ fn push_labels(rows: &mut Vec<Row>, i: &Inputs) {
 fn push_tags(rows: &mut Vec<Row>, i: &Inputs) {
     if !i.tags.is_empty() {
         let folded = i.is_folded(SidebarSection::Tags);
-        rows.push(heading(SidebarSection::Tags, Some(folded)));
+        rows.push(heading(SidebarSection::Tags, Some(folded), i.section_names));
         if !folded {
             rows.extend(i.tags.iter().cloned().map(Row::Tag));
         }
@@ -1046,7 +1135,7 @@ fn push_searches(rows: &mut Vec<Row>, i: &Inputs) {
         return;
     }
     let folded = i.is_folded(SidebarSection::Searches);
-    rows.push(heading(SidebarSection::Searches, Some(folded)));
+    rows.push(heading(SidebarSection::Searches, Some(folded), i.section_names));
     for s in i.saved.iter().filter(|_| !folded) {
         rows.push(Row::Search(Search {
             query: s.query.clone(),
@@ -1155,9 +1244,16 @@ pub(super) fn lines(rows: &[Row]) -> Vec<Line> {
     out
 }
 
-fn heading(section: SidebarSection, folded: Option<bool>) -> Row {
+fn custom_title(section: SidebarSection, names: &BTreeMap<String, String>) -> Option<SharedString> {
+    section
+        .custom_name(names)
+        .map(|name| SharedString::from(name.to_owned()))
+}
+
+fn heading(section: SidebarSection, folded: Option<bool>, names: &BTreeMap<String, String>) -> Row {
     Row::Heading {
         section,
+        custom_name: custom_title(section, names),
         link: None,
         active: false,
         first: false,
@@ -1174,7 +1270,7 @@ fn push_plugins(rows: &mut Vec<Row>, i: &Inputs) {
         return;
     }
     let folded = i.is_folded(SidebarSection::Plugins);
-    rows.push(heading(SidebarSection::Plugins, Some(folded)));
+    rows.push(heading(SidebarSection::Plugins, Some(folded), i.section_names));
     if folded {
         return;
     }
@@ -1191,6 +1287,7 @@ fn push_plugins(rows: &mut Vec<Row>, i: &Inputs) {
             added: None,
             gutter: i.folder_tree,
             tile: false,
+            other_section: None,
         })
     }));
 }
@@ -1277,6 +1374,9 @@ mod tests {
         folded: Vec<String>,
         hidden: Vec<String>,
         order: Vec<String>,
+        drive_order: Vec<String>,
+        drive_sections: BTreeMap<String, String>,
+        section_names: BTreeMap<String, String>,
         offer: Option<Offer>,
     }
 
@@ -1312,6 +1412,9 @@ mod tests {
                 folded: Vec::new(),
                 hidden: Vec::new(),
                 order: Vec::new(),
+                drive_order: Vec::new(),
+                drive_sections: BTreeMap::new(),
+                section_names: BTreeMap::new(),
                 offer: None,
             }
         }
@@ -1347,6 +1450,9 @@ mod tests {
                 folded: &self.folded,
                 hidden: &self.hidden,
                 order: &self.order,
+                drive_order: &self.drive_order,
+                drive_sections: &self.drive_sections,
+                section_names: &self.section_names,
                 tree: &self.tree,
                 counts: &self.counts,
                 offer: self.offer.as_ref(),
@@ -1357,7 +1463,9 @@ mod tests {
     fn describe(rows: &[Row]) -> Vec<String> {
         rows.iter()
             .map(|r| match r {
-                Row::Heading { section, .. } => format!("# {}", section.title()),
+                Row::Heading {
+                    section, custom_name, ..
+                } => format!("# {}", custom_name.as_deref().unwrap_or_else(|| section.title())),
                 Row::Offer { why, .. } => format!("= {why:?}"),
                 Row::Place(p) => match &p.label {
                     Label::Fixed(s) => (*s).to_string(),
@@ -1409,9 +1517,8 @@ mod tests {
     }
 
     #[test]
-    fn the_cloud_drives_are_after_the_drives_unless_hidden() {
+    fn the_cloud_drives_have_their_own_section_below_this_pc_unless_hidden() {
         let mut world = World::new();
-        let without = describe(&world.rows("", true));
         let [icloud, google] = ["C:\\Users\\me\\iCloudDrive", "C:\\Users\\me\\Meu Drive"];
         world.clouds = [("iCloud Drive", icloud), ("Meu Drive", google)]
             .map(|(name, path)| CloudDrive {
@@ -1420,10 +1527,16 @@ mod tests {
             })
             .into();
         let rows = world.rows(icloud, true);
-        let at = without.iter().position(|row| row == "Recycle Bin").unwrap();
-        let mut with = without.clone();
-        with.splice(at..at, ["iCloud Drive", "Meu Drive"].map(String::from));
-        assert_eq!(describe(&rows), with);
+        let text = describe(&rows);
+        let heading_at = text.iter().position(|row| row == "# Cloud drives").unwrap();
+        let this_pc_at = text.iter().position(|row| row == "# This PC").unwrap();
+        let bin_at = text.iter().position(|row| row == "Recycle Bin").unwrap();
+        assert!(this_pc_at < bin_at && bin_at < heading_at);
+        assert_eq!(
+            &text[heading_at..heading_at + 3],
+            ["# Cloud drives", "iCloud Drive", "Meu Drive"]
+        );
+        let at = heading_at + 1;
         let Row::Place(place) = &rows[at] else {
             panic!("{:?}", rows[at])
         };
@@ -1433,8 +1546,8 @@ mod tests {
         let part = rows[at].part().unwrap();
         assert_eq!(part, SidebarPart::Drive(icloud.into()));
         part.set_hidden(&mut world.hidden, true);
-        with.remove(at);
-        assert_eq!(describe(&world.rows("", true)), with);
+        let text = describe(&world.rows("", true));
+        assert!(!text.contains(&"iCloud Drive".to_string()) && text.contains(&"Meu Drive".to_string()));
         let hidden = |row: &Row| matches!(row, Row::Edit(edit) if edit.part == Some(part.clone()) && !edit.shown);
         assert!(world.edit_rows().iter().any(hidden));
         // One that was pinned too stays, as a drive does.
@@ -1488,6 +1601,71 @@ mod tests {
         assert!(folded.contains(&"# Plugins".to_owned()) && !folded.contains(&"مشاريع".to_owned()));
         SidebarPart::Plugin(world.pages[1].place).set_hidden(&mut world.hidden, true);
         assert!(!describe(&world.rows("", true)).contains(&"# Plugins".to_owned()));
+    }
+
+    #[test]
+    fn cloud_drives_auto_detect_mounts_respect_order_overrides_and_section_names() {
+        let mut world = World::new();
+        world.drives.push(Drive {
+            path: "M:\\".into(),
+            label: "Medien".into(),
+            kind: DriveKind::Fixed,
+            fs: "FUSE-rclone".into(),
+            total: 5000,
+            free: 4900,
+        });
+        world.drives.push(Drive {
+            path: "G:\\".into(),
+            label: "Daten".into(),
+            kind: DriveKind::Fixed,
+            fs: "NTFS".into(),
+            total: 1000,
+            free: 300,
+        });
+        world.clouds.push(CloudDrive {
+            name: "Proton Drive".into(),
+            path: "G:\\Proton Drive".into(),
+        });
+        world.drive_order = ["G:\\", "C:\\", "E:\\", "G:\\Proton Drive", "M:\\"]
+            .map(String::from)
+            .to_vec();
+        world.section_names.insert("thisPc".into(), "Festplatten".into());
+        world
+            .section_names
+            .insert("cloudDrives".into(), "Cloud-Festplatten".into());
+
+        let rows = world.rows("", true);
+        let text = describe(&rows);
+        assert!(
+            text.windows(4)
+                .any(|w| w == ["# Festplatten", "Daten (G:)", "Local Disk (C:)", "Photos (E:)"])
+        );
+        assert!(
+            text.windows(3)
+                .any(|w| w == ["# Cloud-Festplatten", "Proton Drive", "Medien (M:)"])
+        );
+        let m_row = rows
+            .iter()
+            .find_map(|r| match r {
+                Row::Place(p) if p.location == Location::parse("M:\\") => Some(p),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(m_row.glyph, Glyph::Cloud);
+        assert_eq!(m_row.capacity, Some((5000, 4900)));
+        assert_eq!(m_row.other_section, Some(SidebarSection::ThisPc));
+
+        // Manual override moves G:\ to Cloud drives.
+        world.drive_sections.insert("G:\\".into(), "cloudDrives".into());
+        let text = describe(&world.rows("", true));
+        assert!(
+            text.windows(3)
+                .any(|w| w == ["# Festplatten", "Local Disk (C:)", "Photos (E:)"])
+        );
+        assert!(
+            text.windows(4)
+                .any(|w| w == ["# Cloud-Festplatten", "Daten (G:)", "Proton Drive", "Medien (M:)"])
+        );
     }
 
     #[test]
@@ -1840,7 +2018,9 @@ mod tests {
             .collect();
         assert_eq!(pins, ["music (\\\\nas)"]);
         // Without any of them neither section is there.
-        world.drives.retain(|d| section_of(d.kind) == SidebarSection::ThisPc);
+        world
+            .drives
+            .retain(|d| default_section_of_drive(d) == SidebarSection::ThisPc);
         world.remotes.clear();
         world.pinned.clear();
         let text = describe(&world.rows("", true));
@@ -2561,5 +2741,43 @@ mod tests {
             rows.iter().map(Row::key).collect::<Vec<_>>(),
             world.rows("", true).iter().map(Row::key).collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn cloud_folder_matching_a_drive_moved_to_this_pc_is_not_duplicated() {
+        let mut world = World::new();
+        world.drives.push(Drive {
+            path: "M:\\".into(),
+            label: "Medien".into(),
+            kind: DriveKind::Fixed,
+            fs: "FUSE-rclone".into(),
+            total: 5000,
+            free: 4900,
+        });
+        world.clouds.push(CloudDrive {
+            name: "Medien".into(),
+            path: "M:\\".into(),
+        });
+        world.drive_sections.insert("M:\\".into(), "thisPc".into());
+        let rows = describe(&world.rows("", true));
+        assert_eq!(rows.iter().filter(|r| r.contains("(M:)") || *r == "Medien").count(), 1);
+        assert!(!rows.contains(&"# Cloud drives".to_string()));
+    }
+
+    #[test]
+    fn hidden_drive_paths_match_case_insensitively_in_rows_and_edit_rows() {
+        let mut world = World::new();
+        world.hidden.push("e:\\".into());
+        let rows = describe(&world.rows("", true));
+        assert!(!rows.iter().any(|r| r.contains("(E:)")), "{rows:?}");
+        let edit = world.edit_rows();
+        let e_row = edit
+            .iter()
+            .find_map(|row| match row {
+                Row::Edit(edit) if edit.row.key() == "p:E:\\" => Some(edit),
+                _ => None,
+            })
+            .expect("E:\\ in edit rows");
+        assert!(!e_row.shown);
     }
 }

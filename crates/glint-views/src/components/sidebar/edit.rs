@@ -57,6 +57,9 @@ impl Sidebar {
         state::update(cx, |s| {
             s.sidebar_hidden.clear();
             s.sidebar_order.clear();
+            s.sidebar_drive_order.clear();
+            s.sidebar_drive_sections.clear();
+            s.sidebar_section_names.clear();
         });
     }
 

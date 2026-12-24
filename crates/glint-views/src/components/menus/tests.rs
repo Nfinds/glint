@@ -1151,6 +1151,68 @@ fn a_pinned_places_menu_puts_it_in_another_section_of_the_sidebar() {
 }
 
 #[test]
+fn a_drives_menu_reorders_it_and_moves_it_between_this_pc_and_cloud_drives() {
+    let _guard = english();
+    let drive = Location::parse("G:\\");
+    let siblings = ["C:\\", "D:\\", "G:\\"].map(String::from).to_vec();
+    let defaults = siblings.clone();
+    let menu = folder_menu(
+        &drive,
+        false,
+        &FolderCtx {
+            seat: SidebarSeat {
+                drive_above: Some("D:\\".into()),
+                drive_below: None,
+                drive_siblings: siblings.clone(),
+                drive_defaults: defaults.clone(),
+                drive_section: Some(SidebarSection::CloudDrives),
+                drive_targets: vec!["M:\\".into()],
+                ..SidebarSeat::default()
+            },
+            ..FolderCtx::default()
+        },
+    );
+    assert_eq!(
+        find(&menu, "Move up in sidebar").map(|e| e.run.clone()),
+        Some(Run::Do(Task::MoveDrive {
+            path: "G:\\".into(),
+            target: "D:\\".into(),
+            siblings,
+            defaults,
+        }))
+    );
+    assert!(find(&menu, "Move down in sidebar").is_none());
+    assert_eq!(
+        find(&menu, "Move to Cloud drives").map(|e| e.run.clone()),
+        Some(Run::Do(Task::PutDrive {
+            path: "G:\\".into(),
+            section: SidebarSection::CloudDrives,
+            targets: vec!["M:\\".into()],
+        }))
+    );
+    let back = folder_menu(
+        &drive,
+        false,
+        &FolderCtx {
+            seat: SidebarSeat {
+                drive_section: Some(SidebarSection::ThisPc),
+                drive_targets: vec!["C:\\".into(), "D:\\".into()],
+                ..SidebarSeat::default()
+            },
+            ..FolderCtx::default()
+        },
+    );
+    assert_eq!(
+        find(&back, "Move to This PC").map(|e| e.run.clone()),
+        Some(Run::Do(Task::PutDrive {
+            path: "G:\\".into(),
+            section: SidebarSection::ThisPc,
+            targets: vec!["C:\\".into(), "D:\\".into()],
+        }))
+    );
+}
+
+#[test]
 fn a_place_glint_put_in_the_sidebar_is_hidden_from_its_own_menu_there() {
     let _guard = english();
     let on = |part: SidebarPart| FolderCtx {

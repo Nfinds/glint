@@ -52,6 +52,8 @@ fn works(run: &Run) -> bool {
                 | Task::NamePin(_)
                 | Task::MovePin { .. }
                 | Task::PutPin { .. }
+                | Task::MoveDrive { .. }
+                | Task::PutDrive { .. }
                 | Task::HideInSidebar(_)
         ),
         Run::Ask(event) => !matches!(

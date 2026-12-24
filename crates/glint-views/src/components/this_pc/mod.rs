@@ -114,6 +114,8 @@ pub struct ThisPc {
     /// The offer of instant search was closed here. The saved state remembers that ([`OFFER_CLOSED`]), except in a
     /// secondary window, which changes nothing there.
     offer_closed: bool,
+    /// The drive order this view last built tiles from.
+    last_drive_order: Vec<String>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -131,6 +133,11 @@ impl ThisPc {
         let subscriptions = vec![
             cx.observe(&index, |_, _, cx| cx.notify()),
             cx.observe(&explorer, |_, _, cx| cx.notify()),
+            cx.observe_global::<crate::state::UiState>(|this, cx| {
+                if crate::state::settings(cx).sidebar_drive_order != this.last_drive_order {
+                    this.rebuild(cx);
+                }
+            }),
             cx.subscribe(&explorer, |this, _, event: &ExplorerEvent, cx| {
                 if matches!(event, ExplorerEvent::DrivesChanged | ExplorerEvent::KnownFoldersChanged) {
                     this.rebuild(cx);
@@ -149,6 +156,7 @@ impl ThisPc {
             drop_over: drops::Lit::default(),
             index,
             offer_closed: false,
+            last_drive_order: Vec::new(),
             _subscriptions: subscriptions,
         };
         this.rebuild(cx);
@@ -163,6 +171,10 @@ impl ThisPc {
             let explorer = explorer.read(cx);
             (explorer.known_folders().clone(), explorer.drives().clone())
         };
+        let drive_order = crate::state::try_settings(cx)
+            .map(|s| s.sidebar_drive_order.clone())
+            .unwrap_or_default();
+        let ordered_drives = glint_model::sidebar::order_drives(drives.to_vec(), |d| d.path.as_str(), &drive_order);
         let old_known: Vec<FocusHandle> = self.known.iter().map(|k| k.focus.clone()).collect();
         let known_tiles: Vec<KnownTile> = known
             .iter()
@@ -178,7 +190,7 @@ impl ThisPc {
             })
             .collect();
         let old_drives: Vec<FocusHandle> = self.drives.iter().map(|d| d.focus.clone()).collect();
-        let drive_tiles: Vec<DriveTile> = drives
+        let drive_tiles: Vec<DriveTile> = ordered_drives
             .iter()
             .enumerate()
             .map(|(i, d)| {
@@ -192,7 +204,8 @@ impl ThisPc {
 
         self.known = known_tiles;
         self.drives = drive_tiles;
-        self.totals = model::totals(&drives);
+        self.totals = model::totals(&ordered_drives);
+        self.last_drive_order = drive_order;
         cx.notify();
     }
 

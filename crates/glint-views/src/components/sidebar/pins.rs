@@ -24,7 +24,7 @@ use crate::explorer::try_explorer;
 use crate::kit::prelude::*;
 use crate::notices::OFFER_FOR;
 use crate::notices::kept::{self, Change};
-use crate::{core_bridge, persistence, t, theme};
+use crate::{core_bridge, persistence, state, t, theme};
 use glint_model::format::plural_sentence;
 use glint_model::location::Location;
 use glint_model::sidebar::SidebarSection;
@@ -195,6 +195,15 @@ pub(super) fn ask_group_name(window: &mut Window, cx: &mut App, id: &str) {
     ask(Named::Group(id.to_string()), own.clone(), given, own, window, cx);
 }
 
+/// The same for a sidebar section's heading, which otherwise shows its translated default title.
+pub(super) fn ask_section_name(window: &mut Window, cx: &mut App, section: SidebarSection) {
+    let own = t!(section.title()).to_string();
+    let given = state::try_settings(cx)
+        .and_then(|s| section.custom_name(&s.sidebar_section_names))
+        .map(str::to_string);
+    ask(Named::Section(section), own.clone(), given, own, window, cx);
+}
+
 /// Shows the box that asks for the name of `what`, which is `given` or else its `own`. `which` tells which one it is.
 fn ask(what: Named, own: String, given: Option<String>, which: String, window: &mut Window, cx: &mut App) {
     let view = cx.new(|cx| PinName::new(what, own, given, which, window, cx));
@@ -210,6 +219,8 @@ enum Named {
     Place(Location),
     /// A pinned group, by its id.
     Group(String),
+    /// A sidebar section heading.
+    Section(SidebarSection),
 }
 
 /// The box that asks for the name.
@@ -257,15 +268,28 @@ impl PinName {
     /// Keeps the name typed and closes the box. What it is called anyway is no name of its own.
     fn accept(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let typed = glint_model::store::clean_pin_name(&self.input.read(cx).value());
-        let name = if typed == self.own { String::new() } else { typed };
         let what = self.what.clone();
         window.close_dialog(cx);
-        kept::make(Change::RenamePin, window, cx, |app| match what {
-            Named::Place(place) => {
-                app.name_pin(&place, &name);
+        match what {
+            Named::Section(section) => {
+                let default_display = self.own.clone();
+                state::update(cx, |s| {
+                    section.set_custom_name(&mut s.sidebar_section_names, &typed, &default_display);
+                });
             }
-            Named::Group(id) => app.name_pinned_set(&id, &name),
-        });
+            Named::Place(place) => {
+                let name = if typed == self.own { String::new() } else { typed };
+                kept::make(Change::RenamePin, window, cx, |app| {
+                    app.name_pin(&place, &name);
+                });
+            }
+            Named::Group(id) => {
+                let name = if typed == self.own { String::new() } else { typed };
+                kept::make(Change::RenamePin, window, cx, |app| {
+                    app.name_pinned_set(&id, &name);
+                });
+            }
+        }
     }
 }
 
@@ -290,7 +314,7 @@ impl Render for PinName {
                     .truncate()
                     .child(match self.what {
                         Named::Place(_) => crate::kit::ltr_unit(self.which.clone()),
-                        Named::Group(_) => isolate(self.which.clone()),
+                        Named::Group(_) | Named::Section(_) => isolate(self.which.clone()),
                     }),
             )
             .child(Input::new(&self.input).aria_label(t!("Name in the sidebar")))

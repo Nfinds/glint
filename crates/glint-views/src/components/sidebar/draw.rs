@@ -140,6 +140,8 @@ impl Sidebar {
                     .children(title.map(|title| {
                         div()
                             .flex_none()
+                            .max_w_full()
+                            .min_w_0()
                             .pe(1.)
                             .on_mouse_up(MouseButton::Right, Self::menu_at(heading, cx))
                             .child(title)
@@ -252,6 +254,7 @@ impl Sidebar {
             let (hover, pressed, strong) = (t.accent, t.pressed, t.foreground);
             div()
                 .id(id)
+                .flex_none()
                 .role(Role::Button)
                 .aria_label(name.clone())
                 .test_support()
@@ -328,6 +331,7 @@ impl Sidebar {
     fn heading_title(ix: usize, row: &Row, t: &Tokens, focused: bool, cx: &mut Context<Self>) -> AnyElement {
         let Row::Heading {
             section,
+            custom_name,
             link,
             active,
             folded,
@@ -337,7 +341,7 @@ impl Sidebar {
             return div().into_any_element();
         };
         let (section, folded) = (*section, *folded);
-        let name = t!(section.title());
+        let name = custom_name.clone().unwrap_or_else(|| t!(section.title()));
         // The section is dragged by its title, to stand elsewhere.
         let text = if link.is_some() {
             let title = Self::heading_link(ix, name.clone(), *active, t, focused, cx);
@@ -348,7 +352,8 @@ impl Sidebar {
         };
         let arrow = folded.map(|folded| Self::fold_arrow(ix, section, &name, folded, t, focused, cx));
         row_start()
-            .flex_none()
+            .min_w_0()
+            .flex_shrink(1.)
             .items_center()
             .gap(space(0.5))
             .child(text)
@@ -367,8 +372,11 @@ impl Sidebar {
     ) -> impl StatefulInteractiveElement + IntoElement + use<> {
         div()
             .id(("heading", ix))
+            .min_w_0()
+            .flex_shrink(1.)
+            .truncate()
             .role(Role::Button)
-            .aria_label(name.clone())
+            .aria_label(spoken(name.clone()))
             .aria_selected(active)
             .test_support()
             .rounded(theme::size::RADIUS_SM)
@@ -383,7 +391,7 @@ impl Sidebar {
                 move |s| s.text_color(color)
             })
             .on_click(cx.listener(move |this, _, window, cx| this.click(ix, window, cx)))
-            .child(name)
+            .child(isolate(name))
     }
 
     /// A title that is only words, which a press folds where the section folds.
@@ -414,6 +422,9 @@ impl Sidebar {
     ) -> impl StatefulInteractiveElement + Styled + ParentElement + IntoElement + FluentBuilder + use<> {
         div()
             .id(("heading", ix))
+            .min_w_0()
+            .flex_shrink(1.)
+            .truncate()
             .role(Role::Heading)
             .aria_label(spoken(name.clone()))
             .aria_level(2)
@@ -424,7 +435,7 @@ impl Sidebar {
             .text_size(theme::size::XS)
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(t.muted_foreground)
-            .child(name)
+            .child(isolate(name))
     }
 
     /// The arrow after a title that folds its section.
@@ -438,15 +449,16 @@ impl Sidebar {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let say = if folded {
-            t!("Show {section}", section = name.clone())
+            t!("Show {section}", section = isolate(name.clone()))
         } else {
-            t!("Fold {section}", section = name.clone())
+            t!("Fold {section}", section = isolate(name.clone()))
         };
         let (hover, pressed, strong) = (t.accent, t.pressed, t.foreground);
         div()
             .id(("fold", ix))
+            .flex_none()
             .role(Role::Button)
-            .aria_label(say.clone())
+            .aria_label(spoken(say.clone()))
             .aria_expanded(!folded)
             .test_support()
             .p(space(0.5))
@@ -552,7 +564,14 @@ impl Sidebar {
                 };
                 (mark, tone)
             }
-            Glyph::Cloud => (Emblem::Cloud, theme::place_tone(Tone::Drive, cx)),
+            Glyph::Cloud => {
+                let tone = if nearly {
+                    t.destructive
+                } else {
+                    theme::place_tone(Tone::Drive, cx)
+                };
+                (Emblem::Cloud, tone)
+            }
             Glyph::RecycleBin => (Emblem::RecycleBin, theme::place_tone(Tone::RecycleBin, cx)),
         };
         emblem(mark, across, tone, active || nearly, cx)
@@ -575,7 +594,7 @@ impl Sidebar {
         // name too (one that can be ejected keeps that end for its button).
         let free = p
             .capacity
-            .filter(|_| self.frame.roomy && p.eject.is_none() && matches!(p.glyph, Glyph::Drive(_)))
+            .filter(|_| self.frame.roomy && p.eject.is_none() && matches!(p.glyph, Glyph::Drive(_) | Glyph::Cloud))
             .map(|(_, free)| {
                 div()
                     .flex_none()

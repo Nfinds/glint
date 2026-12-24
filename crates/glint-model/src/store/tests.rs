@@ -207,6 +207,42 @@ fn the_order_of_the_sidebar_is_kept_once_a_section_was_moved() {
 }
 
 #[test]
+fn drive_order_section_overrides_and_section_names_stay_out_until_chosen_and_load_leniently() {
+    let mut state = AppState::default();
+    let default_json = persisted_json(&state).unwrap();
+    for key in ["sidebarDriveOrder", "sidebarDriveSections", "sidebarSectionNames"] {
+        assert!(!default_json.contains(key), "{key} in {default_json}");
+    }
+    state.settings.sidebar_drive_order = ["C:\\", "G:\\", "D:\\"].map(String::from).to_vec();
+    state
+        .settings
+        .sidebar_drive_sections
+        .insert("G:\\".into(), "cloudDrives".into());
+    state
+        .settings
+        .sidebar_section_names
+        .insert("thisPc".into(), "Festplatten".into());
+    let json = persisted_json(&state).unwrap();
+    assert!(json.contains(r#""sidebarDriveOrder":["C:\\","G:\\","D:\\"]"#), "{json}");
+    assert!(
+        json.contains(r#""sidebarDriveSections":{"G:\\":"cloudDrives"}"#),
+        "{json}"
+    );
+    assert!(
+        json.contains(r#""sidebarSectionNames":{"thisPc":"Festplatten"}"#),
+        "{json}"
+    );
+    assert_eq!(load_persisted(&json), state);
+
+    let damaged = r#"{"state":{"settings":{"theme":"dark","sidebarDriveOrder":"bad","sidebarDriveSections":42,"sidebarSectionNames":[]}},"version":0}"#;
+    let loaded = load_persisted(damaged).settings;
+    assert_eq!(loaded.theme, Theme::Dark);
+    assert_eq!(loaded.sidebar_drive_order, Vec::<String>::new());
+    assert_eq!(loaded.sidebar_drive_sections, BTreeMap::new());
+    assert_eq!(loaded.sidebar_section_names, BTreeMap::new());
+}
+
+#[test]
 fn pictures_on_folders_stay_out_of_the_file_until_they_are_switched_off() {
     let mut state = AppState::default();
     assert!(state.settings.grid.folder_pictures);

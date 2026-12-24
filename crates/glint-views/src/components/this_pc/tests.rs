@@ -945,3 +945,25 @@ fn a_second_turn_on_while_one_is_under_way_starts_nothing(cx: &mut TestAppContex
     assert!(visual.foreground_executor().block_test(first));
     assert!(!visual.foreground_executor().block_test(second));
 }
+
+#[gpui_kit::test]
+fn drive_tiles_follow_the_saved_sidebar_drive_order(cx: &mut TestAppContext) {
+    let _guard = testing::lock();
+    let (mut visual, view, _explorer, _disk) = setup(cx, standard_drives(), false);
+    let paths = |visual: &mut VisualTestContext, view: &Entity<ThisPc>| {
+        view.read_with(&*visual, |this, _| {
+            this.drives
+                .iter()
+                .map(|d| d.path.text().into_owned())
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(paths(&mut visual, &view), ["C:\\", "D:\\", "E:\\"]);
+    visual.update(|_, cx| {
+        state::update(cx, |s| {
+            s.sidebar_drive_order = ["E:\\", "C:\\"].map(String::from).to_vec();
+        });
+    });
+    settle(&mut visual);
+    assert_eq!(paths(&mut visual, &view), ["E:\\", "C:\\", "D:\\"]);
+}

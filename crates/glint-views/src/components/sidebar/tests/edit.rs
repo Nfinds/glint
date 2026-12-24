@@ -135,6 +135,24 @@ fn the_edit_works_from_the_keyboard_and_reset_puts_everything_back(cx: &mut Test
     assert_eq!(w.cursor_row().as_deref(), Some("reset"));
     w.press("enter");
     assert_eq!((w.hidden(), w.order()), (Vec::new(), Vec::new()));
+    // Reset also clears drive order, section overrides, and custom section names.
+    w.cx.update(|_, cx| {
+        state::update(cx, |s| {
+            s.sidebar_drive_order = vec!["E:\\".into(), "C:\\".into()];
+            s.sidebar_drive_sections.insert("E:\\".into(), "cloudDrives".into());
+            s.sidebar_section_names.insert("thisPc".into(), "Festplatten".into());
+        });
+    });
+    w.frame();
+    assert!(w.has("Reset"));
+    w.press("end");
+    w.press("enter");
+    w.cx.update(|_, cx| {
+        let s = state::settings(cx);
+        assert_eq!(s.sidebar_drive_order, Vec::<String>::new());
+        assert_eq!(s.sidebar_drive_sections, BTreeMap::new());
+        assert_eq!(s.sidebar_section_names, BTreeMap::new());
+    });
     w.focus();
     w.press("escape");
     assert!(!w.editing());

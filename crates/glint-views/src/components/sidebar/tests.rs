@@ -354,7 +354,9 @@ impl World {
         self.rows()
             .iter()
             .map(|r| match r {
-                Row::Heading { section, .. } => format!("# {}", section.title()),
+                Row::Heading {
+                    section, custom_name, ..
+                } => format!("# {}", custom_name.as_deref().unwrap_or_else(|| section.title())),
                 Row::Offer { why, .. } => format!("= {why:?}"),
                 Row::Place(p) => match &p.label {
                     Label::Fixed(s) => (*s).to_string(),
@@ -2673,7 +2675,7 @@ fn a_titles_menu_hides_its_section_and_a_notice_brings_it_back(cx: &mut TestAppC
     let labels = w.row_of("h:Labels");
     w.right_click(("heading", labels));
     let names: Vec<String> = w.title_rows().into_iter().map(|(_, name, _)| name).collect();
-    assert_eq!(names, ["Move up", "Hide from sidebar", "Edit sidebar"]);
+    assert_eq!(names, ["Move up", "Rename…", "Hide from sidebar", "Edit sidebar"]);
     let before = w.notices();
     w.choose("Hide from sidebar");
     assert_eq!(w.hidden(), ["labels"]);
@@ -2782,7 +2784,8 @@ fn the_cloud_drives_are_looked_for_and_shown_only_while_they_are_wanted(cx: &mut
     w.settle(|w| w.names().contains(&"iCloud Drive".to_string()));
     let mut with = without.clone();
     let bin = with.iter().position(|name| name == "Recycle Bin").unwrap();
-    with.insert(bin, "iCloud Drive".into());
+    with.insert(bin + 1, "# Cloud drives".into());
+    with.insert(bin + 2, "iCloud Drive".into());
     assert_eq!(w.names(), with);
     w.click("iCloud Drive");
     w.settle(|w| w.path() == folder && !w.tab_loading());

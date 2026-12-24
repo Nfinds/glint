@@ -172,6 +172,9 @@ fn expected() -> AppState {
             sidebar_folded: strings(&["Tags"]),
             sidebar_hidden: Vec::new(),
             sidebar_order: Vec::new(),
+            sidebar_drive_order: Vec::new(),
+            sidebar_drive_sections: BTreeMap::new(),
+            sidebar_section_names: BTreeMap::new(),
             quick_renames: strings(&["{name}_old"]),
             quick_folders: strings(&["{now:yyyy}"]),
             // 0.21.0 had none, and they aren't written while there are none.
