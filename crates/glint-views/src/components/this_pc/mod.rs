@@ -707,7 +707,6 @@ impl Render for ThisPc {
             .gap(space(model::FOLDER_GAP_REM / 0.25))
             .children(folders);
 
-        let known = self.known.len();
         let index_card = self.render_index_card(&t, cx);
         let mut body = col()
             .w_full()
@@ -724,28 +723,8 @@ impl Render for ThisPc {
             .child(folder_grid)
             .children(index_card);
 
-        for (sec_idx, sec) in self.sections.iter().enumerate() {
-            let header = section_header(sec.section, &sec.title, sec.totals, sec_idx == 0, &t);
-            let bounds_cell = self.section_bounds.get(sec_idx).cloned().unwrap_or_default();
-            let tiles = self.drives[sec.range.clone()].iter().enumerate().map(|(offset, tile)| {
-                self.render_drive(known + sec.range.start + offset, tile, drive_card(offset), &t, &*window, cx)
-            });
-            let grid_id: ElementId = if sec.section == SidebarSection::ThisPc {
-                "this-pc-drives".into()
-            } else {
-                SharedString::from(format!("this-pc-drives-{}", sec.section.code())).into()
-            };
-            let drive_grid = row_start()
-                .on_children_prepainted(move |places, _, _| *bounds_cell.borrow_mut() = places)
-                .id(grid_id)
-                .role(Role::Group)
-                .aria_label(crate::kit::spoken(sec.title.clone()))
-                .test_support()
-                // The tiles of a row are as tall as the tallest of them.
-                .items_stretch()
-                .flex_wrap()
-                .gap(space(3.))
-                .children(tiles);
+        for sec_idx in 0..self.sections.len() {
+            let (header, drive_grid) = self.render_drive_section(sec_idx, &drive_card, &t, window, cx);
             body = body.child(header).child(drive_grid);
         }
 
@@ -762,6 +741,50 @@ impl Render for ThisPc {
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.on_key(event, window, cx)))
             .child(body)
             .into_any_element()
+    }
+}
+
+impl ThisPc {
+    /// Renders one grouped drive section (heading plus its wrapped tile grid).
+    fn render_drive_section(
+        &self,
+        sec_idx: usize,
+        drive_card: &impl Fn(usize) -> Pixels,
+        t: &theme::Tokens,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> (Div, AnyElement) {
+        let sec = &self.sections[sec_idx];
+        let known = self.known.len();
+        let header = section_header(sec.section, &sec.title, sec.totals, sec_idx == 0, t);
+        let bounds_cell = self.section_bounds.get(sec_idx).cloned().unwrap_or_default();
+        let tiles = self.drives[sec.range.clone()].iter().enumerate().map(|(offset, tile)| {
+            self.render_drive(
+                known + sec.range.start + offset,
+                tile,
+                drive_card(offset),
+                t,
+                window,
+                cx,
+            )
+        });
+        let grid_id: ElementId = if sec.section == SidebarSection::ThisPc {
+            "this-pc-drives".into()
+        } else {
+            SharedString::from(format!("this-pc-drives-{}", sec.section.code())).into()
+        };
+        let drive_grid = row_start()
+            .on_children_prepainted(move |places, _, _| *bounds_cell.borrow_mut() = places)
+            .id(grid_id)
+            .role(Role::Group)
+            .aria_label(crate::kit::spoken(sec.title.clone()))
+            .test_support()
+            // The tiles of a row are as tall as the tallest of them.
+            .items_stretch()
+            .flex_wrap()
+            .gap(space(3.))
+            .children(tiles);
+        (header, drive_grid.into_any_element())
     }
 }
 

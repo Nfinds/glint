@@ -135,7 +135,7 @@ enum Awaited {
     /// The folder's own menu: the folder that is open, once its date has been read.
     Folder(Option<FileEntry>),
     /// The menu of a folder that isn't the one shown, and where that is in the sidebar.
-    Place(Location, SidebarSeat),
+    Place(Location, Box<SidebarSeat>),
 }
 
 /// What the head of the folder's own menu follows while the menu is open.

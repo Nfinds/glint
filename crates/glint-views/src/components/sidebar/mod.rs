@@ -347,15 +347,17 @@ impl Sidebar {
         Self::with_sources(sources, window, cx)
     }
 
-    /// [`Sidebar::new`] reading from `sources` (tests, tools).
-    pub fn with_sources(sources: Sources, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let explorer = explorer(cx);
-        let focus = cx.focus_handle().tab_stop(true);
-        let files = files::Files::new(cx);
+    fn build_subscriptions(
+        explorer: &Entity<Explorer>,
+        files: &files::Files,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Subscription> {
         let facts = row_facts::shared(cx);
-        let subscriptions = vec![
-            cx.observe(&explorer, |this, _, cx| this.refresh_if_changed(cx)),
-            cx.subscribe(&explorer, |this, _, event: &crate::explorer::ExplorerEvent, cx| {
+        let tags = tags::hub(cx);
+        vec![
+            cx.observe(explorer, |this, _, cx| this.refresh_if_changed(cx)),
+            cx.subscribe(explorer, |this, _, event: &crate::explorer::ExplorerEvent, cx| {
                 if matches!(event, crate::explorer::ExplorerEvent::DrivesChanged) {
                     this.read_clouds(cx);
                 }
@@ -363,14 +365,11 @@ impl Sidebar {
             cx.observe_global::<Persistence>(Sidebar::refresh_if_changed),
             cx.observe_global::<UiState>(Sidebar::refresh_if_changed),
             // A tag was set on something: the recent tags changed, and instant search lists what it has now.
-            {
-                let tags = tags::hub(cx);
-                cx.subscribe(&tags, |this, _, _: &tags::TagsChanged, cx| {
-                    this.read_tags(cx);
-                    // The recent tags changed even if instant search's list did not.
-                    this.refresh(cx);
-                })
-            },
+            cx.subscribe(&tags, |this, _, _: &tags::TagsChanged, cx| {
+                this.read_tags(cx);
+                // The recent tags changed even if instant search's list did not.
+                this.refresh(cx);
+            }),
             // Coming back to the window: the saved searches' counts, the cloud drives and the pinned files in sight are
             // read again.
             cx.observe_window_activation(window, |this, window, cx| {
@@ -387,7 +386,15 @@ impl Sidebar {
                 }
             }),
             cx.on_release(|this, cx| this.files.release(cx)),
-        ];
+        ]
+    }
+
+    /// [`Sidebar::new`] reading from `sources` (tests, tools).
+    pub fn with_sources(sources: Sources, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let explorer = explorer(cx);
+        let focus = cx.focus_handle().tab_stop(true);
+        let files = files::Files::new(cx);
+        let subscriptions = Self::build_subscriptions(&explorer, &files, window, cx);
         let offer = file_dialog::asked(cx).map(|asked| Offer {
             folders: file_dialog::offered(cx),
             program: asked.program_title.clone().into(),
