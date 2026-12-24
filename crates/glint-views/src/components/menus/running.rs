@@ -196,6 +196,7 @@ impl MenuHost {
             | Task::MovePin { .. }
             | Task::PutPin { .. }
             | Task::MoveDrive { .. }
+            | Task::MoveQuick { .. }
             | Task::PutDrive { .. }
             | Task::HideInSidebar(_)) => Self::perform_pin_task(task, window, cx),
             Task::RefreshDrives => {
@@ -271,6 +272,14 @@ impl MenuHost {
                 defaults,
             } => {
                 crate::components::sidebar::move_drive(&path, &target, &siblings, &defaults, cx);
+            }
+            Task::MoveQuick {
+                code,
+                target,
+                siblings,
+                defaults,
+            } => {
+                crate::components::sidebar::move_quick(&code, &target, &siblings, &defaults, cx);
             }
             Task::PutDrive { path, section, targets } => {
                 crate::components::sidebar::put_drive(&path, section, None, &targets, cx);

@@ -201,11 +201,19 @@ impl Sidebar {
                 if let Some(path) = place.target().cloned() {
                     let pin = |beside| match beside {
                         Some(Movable::Pin(place)) => Some(place),
-                        Some(Movable::Section(_) | Movable::File(_) | Movable::Drive { .. }) | None => None,
+                        Some(Movable::Section(_) | Movable::File(_) | Movable::Drive { .. } | Movable::Quick(_))
+                        | None => None,
                     };
                     let drive = |beside| match beside {
                         Some(Movable::Drive { path, .. }) => Some(path),
-                        Some(Movable::Section(_) | Movable::Pin(_) | Movable::File(_)) | None => None,
+                        Some(Movable::Section(_) | Movable::Pin(_) | Movable::File(_) | Movable::Quick(_)) | None => {
+                            None
+                        }
+                    };
+                    let quick_code = |beside| match beside {
+                        Some(Movable::Quick(code)) => Some(code),
+                        Some(Movable::Section(_) | Movable::Pin(_) | Movable::File(_) | Movable::Drive { .. })
+                        | None => None,
                     };
                     let (above, below) = self.beside(ix);
                     let part = place.part();
@@ -235,6 +243,24 @@ impl Sidebar {
                             }
                             _ => (None, None, Vec::new(), Vec::new(), None, Vec::new()),
                         };
+                    let quick = match Movable::of(place) {
+                        Some(Movable::Quick(code)) => {
+                            let (siblings, defaults) = self
+                                .title_of(ix)
+                                .map(|(title, _)| {
+                                    (self.quick_keys_under(title), self.default_quick_keys(self.editing, cx))
+                                })
+                                .unwrap_or_default();
+                            Some(crate::components::menus::QuickSeat {
+                                code,
+                                above: quick_code(above.clone()),
+                                below: quick_code(below.clone()),
+                                siblings,
+                                defaults,
+                            })
+                        }
+                        _ => None,
+                    };
                     let seat = SidebarSeat {
                         // What is there by itself stays there, also when it is pinned as well.
                         elsewhere: pins::elsewhere(&path, cx).filter(|_| part.is_none()),
@@ -247,6 +273,7 @@ impl Sidebar {
                         drive_defaults,
                         drive_section,
                         drive_targets,
+                        quick,
                     };
                     cx.emit(SidebarRequest::ContextMenu { path, seat, position });
                 }
@@ -280,7 +307,7 @@ impl Sidebar {
                 Movable::Section(s) => {
                     Some(Entry::pick(t!("Rename…"), IconName::PenLine, SidebarChoice::Rename(s)).node())
                 }
-                Movable::Pin(_) | Movable::File(_) | Movable::Drive { .. } => None,
+                Movable::Pin(_) | Movable::File(_) | Movable::Drive { .. } | Movable::Quick(_) => None,
             },
             hide,
         ]

@@ -53,6 +53,7 @@ fn works(run: &Run) -> bool {
                 | Task::MovePin { .. }
                 | Task::PutPin { .. }
                 | Task::MoveDrive { .. }
+                | Task::MoveQuick { .. }
                 | Task::PutDrive { .. }
                 | Task::HideInSidebar(_)
         ),

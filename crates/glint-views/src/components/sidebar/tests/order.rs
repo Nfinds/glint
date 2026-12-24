@@ -604,3 +604,100 @@ fn long_and_rtl_custom_section_headings_render_cleanly(cx: &mut TestAppContext) 
     testing::set_rtl(false);
     assert!(w.titles().contains(&long_name));
 }
+
+#[gpui_kit::test]
+fn quick_access_items_reorder_by_drag_menu_and_keyboard_in_list_tiles_and_rtl(cx: &mut TestAppContext) {
+    let _guard = testing::lock();
+    testing::set_rtl(false);
+    let mut w = full(cx);
+    // Right-click menu seat reports QuickSeat without affecting pins or `elsewhere`.
+    let seat = w.seat_of(&format!("p:{DOCS}"));
+    let quick = seat.quick.expect("quick seat for Documents");
+    assert_eq!(quick.code, "documents");
+    assert_eq!(quick.above.as_deref(), Some("home"));
+    assert_eq!(quick.below, None);
+    assert_eq!(quick.siblings, ["recent", "gallery", "home", "documents"]);
+    assert_eq!(quick.defaults, ["recent", "gallery", "home", "documents"]);
+    assert_eq!(seat.elsewhere, None);
+    assert_eq!(seat.above, None);
+    assert_eq!(seat.below, None);
+
+    // Pin Work into Quick access and verify built-in items reorder independently above pins.
+    let pin_work = format!("p:{WORK}");
+    w.drag_to(&pin_work, &format!("p:{HOME}"));
+    assert_eq!(
+        w.places_in("Quick access"),
+        ["Recent", "Gallery", "Home", "Documents", "Work"]
+    );
+    // Tiles mode drag (LTR): drag Documents onto Recent.
+    w.drag_to(&format!("p:{DOCS}"), "p:shell:Recent");
+    assert_eq!(
+        w.places_in("Quick access"),
+        ["Documents", "Recent", "Gallery", "Home", "Work"]
+    );
+    // Tiles mode drag (RTL): drag Home onto Gallery.
+    testing::set_rtl(true);
+    w.frame();
+    w.drag_to(&format!("p:{HOME}"), "p:shell:Gallery");
+    assert_eq!(
+        w.places_in("Quick access"),
+        ["Documents", "Recent", "Home", "Gallery", "Work"]
+    );
+    testing::set_rtl(false);
+    w.frame();
+
+    // List mode drag & keyboard Alt+Shift+Up/Down.
+    w.tiles(false);
+    w.drag_to("p:shell:Gallery", "p:shell:Recent");
+    assert_eq!(
+        w.places_in("Quick access"),
+        ["Documents", "Gallery", "Recent", "Home", "Work"]
+    );
+    w.cursor_on("p:shell:Recent");
+    w.press("alt-shift-down");
+    assert_eq!(
+        w.places_in("Quick access"),
+        ["Documents", "Gallery", "Home", "Recent", "Work"]
+    );
+    // Verify Pin's seat still has quick == None.
+    assert!(w.seat_of(&pin_work).quick.is_none());
+
+    // Reset back to default via Alt+Shift clears sidebar_quick_order.
+    w.cx.update(|_, cx| {
+        state::update(cx, |s| s.sidebar_quick_order.clear());
+    });
+    w.frame();
+    w.cursor_on("p:shell:Recent");
+    w.press("alt-shift-down");
+    assert_eq!(
+        w.cx.update(|_, cx| state::settings(cx).sidebar_quick_order.clone()),
+        ["gallery", "recent", "home", "documents"]
+    );
+    w.press("alt-shift-up");
+    assert_eq!(
+        w.cx.update(|_, cx| state::settings(cx).sidebar_quick_order.clone()),
+        Vec::<String>::new()
+    );
+}
+
+#[gpui_kit::test]
+fn edit_mode_reordering_quick_access_with_a_hidden_item_clears_back_to_default(cx: &mut TestAppContext) {
+    let _guard = testing::lock();
+    testing::set_rtl(false);
+    let mut w = full(cx);
+    w.tiles(false);
+    w.cx.update(|_, cx| {
+        state::update(cx, |s| {
+            s.sidebar_hidden.push("gallery".into());
+            s.sidebar_quick_order = ["recent", "home", "gallery", "documents"].map(String::from).to_vec();
+        });
+    });
+    w.sidebar.update(&mut w.cx, |s, cx| s.set_editing(true, cx));
+    w.frame();
+    w.cursor_on(&format!("p:{HOME}"));
+    w.press("alt-shift-down");
+    assert_eq!(
+        w.cx.update(|_, cx| state::settings(cx).sidebar_quick_order.clone()),
+        Vec::<String>::new()
+    );
+}

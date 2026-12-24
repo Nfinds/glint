@@ -547,6 +547,13 @@ pub enum Task {
         siblings: Vec<String>,
         defaults: Vec<String>,
     },
+    /// Moves a built-in Quick access item to `target`'s position.
+    MoveQuick {
+        code: String,
+        target: String,
+        siblings: Vec<String>,
+        defaults: Vec<String>,
+    },
     /// Moves a drive letter between `This PC` and `Cloud drives` in the sidebar.
     PutDrive {
         path: String,

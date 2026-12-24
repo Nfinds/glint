@@ -64,6 +64,7 @@ fn task_key(task: &Task) -> String {
         Task::MovePin { .. } => "task:move-pin",
         Task::PutPin { .. } => "task:put-pin",
         Task::MoveDrive { .. } => "task:move-drive",
+        Task::MoveQuick { .. } => "task:move-quick",
         Task::PutDrive { .. } => "task:put-drive",
         Task::HideInSidebar(_) => "task:hide-in-sidebar",
         Task::RefreshDrives => "task:refresh-drives",

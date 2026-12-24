@@ -127,6 +127,23 @@ pub struct SidebarSeat {
     pub drive_section: Option<SidebarSection>,
     /// The drives and cloud folders currently in `drive_section`, in their displayed order.
     pub drive_targets: Vec<String>,
+    /// Quick access reorder metadata when the row is a built-in Quick access item.
+    pub quick: Option<QuickSeat>,
+}
+
+/// Reorder metadata for a built-in Quick access item (`Recent`, `Gallery`, or a known folder).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct QuickSeat {
+    /// The item's sidebar part code (`"recent"`, `"gallery"`, `"desktop"`, ...).
+    pub code: String,
+    /// The built-in Quick access item above it, when it can move up.
+    pub above: Option<String>,
+    /// The built-in Quick access item below it, when it can move down.
+    pub below: Option<String>,
+    /// The built-in Quick access items in their current display order.
+    pub siblings: Vec<String>,
+    /// The built-in Quick access items in their default order.
+    pub defaults: Vec<String>,
 }
 
 /// "Undo", saying what it takes back.
@@ -372,6 +389,33 @@ fn move_drive_rows(place: &Location, seat: &SidebarSeat) -> [Option<Node>; 3] {
         row(t!("Move up in sidebar"), IconName::ArrowUp, &seat.drive_above),
         row(t!("Move down in sidebar"), IconName::ArrowDown, &seat.drive_below),
         elsewhere,
+    ]
+}
+
+/// A built-in Quick access item up or down among the others in Quick access.
+fn move_quick_rows(seat: &SidebarSeat) -> [Option<Node>; 2] {
+    let Some(quick) = &seat.quick else {
+        return [None, None];
+    };
+    let row = |label, icon, target: &Option<String>| {
+        let target = target.clone()?;
+        Some(
+            Entry::task(
+                label,
+                icon,
+                Task::MoveQuick {
+                    code: quick.code.clone(),
+                    target,
+                    siblings: quick.siblings.clone(),
+                    defaults: quick.defaults.clone(),
+                },
+            )
+            .node(),
+        )
+    };
+    [
+        row(t!("Move up in sidebar"), IconName::ArrowUp, &quick.above),
+        row(t!("Move down in sidebar"), IconName::ArrowDown, &quick.below),
     ]
 }
 
@@ -691,6 +735,7 @@ impl Facts<'_> {
         ];
         more.extend(move_pin_rows(place, &c.seat));
         more.extend(move_drive_rows(place, &c.seat));
+        more.extend(move_quick_rows(&c.seat));
         more.push(Some(separator()));
         more.push(when(reads && !c.data.openers.is_empty(), || {
             open_in_menu(Path::new(&*place.os_text()), &c.data)
