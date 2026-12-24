@@ -798,13 +798,11 @@ fn build_drive_sections(
     old_drives: &[(Location, FocusHandle)],
     cx: &mut Context<ThisPc>,
 ) -> (Vec<DriveTile>, Vec<DriveSection>) {
-    let focus_for = |path: &Location, slot: usize, cx: &mut Context<ThisPc>| {
+    let focus_for = |path: &Location, cx: &mut Context<ThisPc>| {
         old_drives
             .iter()
             .find(|(p, _)| p.same(path))
-            .map(|(_, f)| f.clone())
-            .or_else(|| old_drives.get(slot).map(|(_, f)| f.clone()))
-            .unwrap_or_else(|| cx.focus_handle().tab_stop(true))
+            .map_or_else(|| cx.focus_handle().tab_stop(true), |(_, f)| f.clone())
     };
 
     let mut drive_tiles = Vec::new();
@@ -843,25 +841,23 @@ fn build_drive_sections(
                 entries.push(CloudEntry::Folder(cloud, place.text().into_owned()));
             }
             for entry in order_drives(entries, CloudEntry::key, drive_order) {
-                let slot = drive_tiles.len();
                 match entry {
                     CloudEntry::Drive(d) => {
                         let loc = Location::parse(&d.path);
-                        let focus = focus_for(&loc, slot, cx);
+                        let focus = focus_for(&loc, cx);
                         drive_tiles.push(DriveTile::new(d, focus, true));
                     }
                     CloudEntry::Folder(cloud, _) => {
                         let loc = Location::from_path(&cloud.path);
-                        let focus = focus_for(&loc, slot, cx);
+                        let focus = focus_for(&loc, cx);
                         drive_tiles.push(DriveTile::cloud_folder(cloud, focus));
                     }
                 }
             }
         } else {
             for d in order_drives(section_drives.clone(), |d| d.path.as_str(), drive_order) {
-                let slot = drive_tiles.len();
                 let loc = Location::parse(&d.path);
-                let focus = focus_for(&loc, slot, cx);
+                let focus = focus_for(&loc, cx);
                 drive_tiles.push(DriveTile::new(&d, focus, false));
             }
         }

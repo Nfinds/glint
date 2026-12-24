@@ -24,6 +24,8 @@ pub(super) struct Colors {
 
 /// The colors on screen, and where they are going.
 pub(super) struct Shown {
+    /// The settled colors of the theme, untouched by live `pulse_accent` ticks.
+    settled: Colors,
     colors: Colors,
     turn: Option<Turn>,
     /// Has them there in time when no window has a frame. The one before stops when others are to be shown.
@@ -36,6 +38,7 @@ impl Shown {
     /// `colors`, which go nowhere.
     pub(super) fn still(colors: Colors) -> Self {
         Self {
+            settled: colors.clone(),
             colors,
             turn: None,
             _in_time: Task::ready(()),
@@ -59,7 +62,7 @@ pub(super) fn shown(cx: &App) -> &Colors {
 /// The colors on screen once they are where they are going.
 pub(super) fn coming(cx: &App) -> &Colors {
     let shown = cx.global::<Shown>();
-    shown.turn.as_ref().map_or(&shown.colors, |turn| &turn.to)
+    shown.turn.as_ref().map_or(&shown.settled, |turn| &turn.to)
 }
 
 /// While the colors are on their way: the ones they come from, the ones they go to, and how far they are, 0 to 1.
@@ -88,6 +91,7 @@ pub(super) fn show(to: Colors, gently: bool, cx: &mut App) {
         }
     });
     cx.set_global(Shown {
+        settled: to.clone(),
         colors: from.clone(),
         turn: Some(Turn {
             from,
@@ -132,6 +136,7 @@ fn step(cx: &mut App) -> bool {
         turn.to.clone()
     };
     if t >= 1. {
+        shown.settled = colors.clone();
         shown.turn = None;
     }
     let turned = colors.dress.sheet.dark != shown.colors.dress.sheet.dark;
