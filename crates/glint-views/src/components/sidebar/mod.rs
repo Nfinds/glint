@@ -355,6 +355,11 @@ impl Sidebar {
         let facts = row_facts::shared(cx);
         let subscriptions = vec![
             cx.observe(&explorer, |this, _, cx| this.refresh_if_changed(cx)),
+            cx.subscribe(&explorer, |this, _, event: &crate::explorer::ExplorerEvent, cx| {
+                if matches!(event, crate::explorer::ExplorerEvent::DrivesChanged) {
+                    this.read_clouds(cx);
+                }
+            }),
             cx.observe_global::<Persistence>(Sidebar::refresh_if_changed),
             cx.observe_global::<UiState>(Sidebar::refresh_if_changed),
             // A tag was set on something: the recent tags changed, and instant search lists what it has now.
@@ -675,6 +680,11 @@ impl Sidebar {
             self.last_drives = Some(now.drives.clone());
             self.recount(cx);
         }
+    }
+
+    /// Forces a fresh look for registered cloud drive folders.
+    pub fn refresh_clouds(&mut self, cx: &mut Context<Self>) {
+        self.read_clouds(cx);
     }
 
     /// The cloud drives, while the settings have them in the sidebar.

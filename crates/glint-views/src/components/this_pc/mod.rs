@@ -18,10 +18,14 @@ use crate::explorer::{Drive, DriveKind, Explorer, ExplorerEvent, KnownId, NavOpt
 use crate::kit::prelude::*;
 use crate::platform::dragdrop::Answer;
 use crate::{drops, i18n, t, theme};
+use glint_core::fsx::CloudDrive;
 use glint_model::format::format_size;
 use glint_model::location::Location;
+use glint_model::sidebar::{SidebarSection, order_drives};
 use model::{FolderCards, Step, card_width};
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+use std::ops::Range;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -50,6 +54,8 @@ struct KnownTile {
 struct DriveTile {
     path: Location,
     kind: DriveKind,
+    /// True for mounted virtual cloud drives and registered cloud folders.
+    cloud: bool,
     title: SharedString,
     /// The free space and size as text, or the path for a WSL distribution, or the file system, or "Not ready".
     subtitle: SharedString,
@@ -62,7 +68,7 @@ struct DriveTile {
 }
 
 impl DriveTile {
-    fn new(drive: &Drive, focus: FocusHandle) -> Self {
+    fn new(drive: &Drive, focus: FocusHandle, cloud: bool) -> Self {
         let wsl = drive.kind == DriveKind::Wsl;
         let subtitle: SharedString = if wsl {
             drive.path.clone().into()
@@ -80,6 +86,7 @@ impl DriveTile {
             // glint-core names a drive by its text.
             path: Location::parse(&drive.path),
             kind: drive.kind,
+            cloud,
             title: drive_title(drive).into(),
             subtitle,
             fs: drive.fs.clone(),
@@ -89,6 +96,31 @@ impl DriveTile {
             focus,
         }
     }
+
+    fn cloud_folder(cloud: &CloudDrive, focus: FocusHandle) -> Self {
+        let path = Location::from_path(&cloud.path);
+        let subtitle = SharedString::from(path.text().into_owned());
+        DriveTile {
+            path,
+            kind: DriveKind::Fixed,
+            cloud: true,
+            title: SharedString::from(cloud.name.clone()),
+            subtitle,
+            fs: String::new(),
+            total: 0,
+            free: 0,
+            percent: 0,
+            focus,
+        }
+    }
+}
+
+/// A grouped section of drive tiles on This PC (local drives, cloud drives, network, Linux).
+struct DriveSection {
+    section: SidebarSection,
+    title: SharedString,
+    totals: Option<model::Totals>,
+    range: Range<usize>,
 }
 
 /// This PC's view of the explorer. One per pane: the pane shows This PC while its tab is This PC.
@@ -97,15 +129,17 @@ pub struct ThisPc {
     pane: usize,
     known: Vec<KnownTile>,
     drives: Vec<DriveTile>,
-    totals: Option<model::Totals>,
+    sections: Vec<DriveSection>,
     /// The width of the content, measured while painting: the arrow keys need the columns of each grid.
     width: Rc<Cell<Pixels>>,
     /// The page's scroll: the arrow keys bring the focused tile into view.
     scroll: ScrollHandle,
-    /// Where each folder tile and each drive tile was painted last, in window pixels (folders first in the
-    /// first list, drives in the second).
+    /// Where each folder tile and each drive section's tiles were painted last, in window pixels.
     folder_bounds: Rc<RefCell<Vec<Bounds<Pixels>>>>,
-    drive_bounds: Rc<RefCell<Vec<Bounds<Pixels>>>>,
+    section_bounds: Vec<Rc<RefCell<Vec<Bounds<Pixels>>>>>,
+    /// Registered cloud drive folders found on this PC (e.g. Proton Drive, iCloud Drive).
+    clouds: Vec<CloudDrive>,
+    clouds_reading: bool,
     /// The tile (by its index, folders first) that files dragged over would drop into, while a drop there is
     /// taken. The tiles light from it; it's shared with their paint closures.
     drop_over: drops::Lit,
@@ -114,8 +148,11 @@ pub struct ThisPc {
     /// The offer of instant search was closed here. The saved state remembers that ([`OFFER_CLOSED`]), except in a
     /// secondary window, which changes nothing there.
     offer_closed: bool,
-    /// The drive order this view last built tiles from.
+    /// Sidebar settings this view last built tiles from.
     last_drive_order: Vec<String>,
+    last_drive_sections: BTreeMap<String, String>,
+    last_section_names: BTreeMap<String, String>,
+    last_clouds_in_sidebar: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -134,13 +171,27 @@ impl ThisPc {
             cx.observe(&index, |_, _, cx| cx.notify()),
             cx.observe(&explorer, |_, _, cx| cx.notify()),
             cx.observe_global::<crate::state::UiState>(|this, cx| {
-                if crate::state::settings(cx).sidebar_drive_order != this.last_drive_order {
+                let Some(s) = crate::state::try_settings(cx) else {
+                    return;
+                };
+                let clouds_turned_on = s.clouds.in_sidebar && !this.last_clouds_in_sidebar;
+                if s.sidebar_drive_order != this.last_drive_order
+                    || s.sidebar_drive_sections != this.last_drive_sections
+                    || s.sidebar_section_names != this.last_section_names
+                    || s.clouds.in_sidebar != this.last_clouds_in_sidebar
+                {
                     this.rebuild(cx);
+                }
+                if clouds_turned_on {
+                    this.read_clouds(cx);
                 }
             }),
             cx.subscribe(&explorer, |this, _, event: &ExplorerEvent, cx| {
                 if matches!(event, ExplorerEvent::DrivesChanged | ExplorerEvent::KnownFoldersChanged) {
                     this.rebuild(cx);
+                    if matches!(event, ExplorerEvent::DrivesChanged) {
+                        this.read_clouds(cx);
+                    }
                 }
             }),
         ];
@@ -148,19 +199,55 @@ impl ThisPc {
             pane,
             known: Vec::new(),
             drives: Vec::new(),
-            totals: None,
+            sections: Vec::new(),
             width: Rc::new(Cell::new(px(0.))),
             scroll: ScrollHandle::new(),
             folder_bounds: Rc::new(RefCell::new(Vec::new())),
-            drive_bounds: Rc::new(RefCell::new(Vec::new())),
+            section_bounds: Vec::new(),
+            clouds: Vec::new(),
+            clouds_reading: false,
             drop_over: drops::Lit::default(),
             index,
             offer_closed: false,
             last_drive_order: Vec::new(),
+            last_drive_sections: BTreeMap::new(),
+            last_section_names: BTreeMap::new(),
+            last_clouds_in_sidebar: false,
             _subscriptions: subscriptions,
         };
         this.rebuild(cx);
+        this.read_clouds(cx);
         this
+    }
+
+    /// Reads registered cloud drive folders when cloud drives are enabled in settings.
+    fn read_clouds(&mut self, cx: &mut Context<Self>) {
+        let enabled = crate::state::try_settings(cx).is_some_and(|s| s.clouds.in_sidebar);
+        if self.clouds_reading || !enabled || cx.try_global::<crate::core_bridge::Core>().is_none() {
+            return;
+        }
+        self.clouds_reading = true;
+        let reading = glint_core::fsx::cloud_drives();
+        cx.spawn(async move |this, cx| {
+            let found = crate::core_bridge::call(reading).await;
+            this.update(cx, |this, cx| {
+                this.clouds_reading = false;
+                if let Ok(found) = found
+                    && this.clouds != found
+                {
+                    this.clouds = found;
+                    this.rebuild(cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_clouds(&mut self, clouds: Vec<CloudDrive>, cx: &mut Context<Self>) {
+        self.clouds = clouds;
+        self.rebuild(cx);
     }
 
     /// Makes the tiles from the explorer's folders and drives. Tiles keep their focus handles across a rebuild, so
@@ -171,10 +258,16 @@ impl ThisPc {
             let explorer = explorer.read(cx);
             (explorer.known_folders().clone(), explorer.drives().clone())
         };
-        let drive_order = crate::state::try_settings(cx)
-            .map(|s| s.sidebar_drive_order.clone())
+        let (drive_order, drive_sections, section_names, clouds_in_sidebar) = crate::state::try_settings(cx)
+            .map(|s| {
+                (
+                    s.sidebar_drive_order.clone(),
+                    s.sidebar_drive_sections.clone(),
+                    s.sidebar_section_names.clone(),
+                    s.clouds.in_sidebar,
+                )
+            })
             .unwrap_or_default();
-        let ordered_drives = glint_model::sidebar::order_drives(drives.to_vec(), |d| d.path.as_str(), &drive_order);
         let old_known: Vec<FocusHandle> = self.known.iter().map(|k| k.focus.clone()).collect();
         let known_tiles: Vec<KnownTile> = known
             .iter()
@@ -189,23 +282,29 @@ impl ThisPc {
                     .unwrap_or_else(|| cx.focus_handle().tab_stop(true)),
             })
             .collect();
-        let old_drives: Vec<FocusHandle> = self.drives.iter().map(|d| d.focus.clone()).collect();
-        let drive_tiles: Vec<DriveTile> = ordered_drives
-            .iter()
-            .enumerate()
-            .map(|(i, d)| {
-                let focus = old_drives
-                    .get(i)
-                    .cloned()
-                    .unwrap_or_else(|| cx.focus_handle().tab_stop(true));
-                DriveTile::new(d, focus)
-            })
-            .collect();
+
+        let old_drives: Vec<(Location, FocusHandle)> =
+            self.drives.iter().map(|d| (d.path.clone(), d.focus.clone())).collect();
+        let clouds = if clouds_in_sidebar { self.clouds.as_slice() } else { &[] };
+        let (drive_tiles, sections) = build_drive_sections(
+            &drives,
+            clouds,
+            &drive_order,
+            &drive_sections,
+            &section_names,
+            &old_drives,
+            cx,
+        );
 
         self.known = known_tiles;
         self.drives = drive_tiles;
-        self.totals = model::totals(&ordered_drives);
+        self.section_bounds
+            .resize_with(sections.len(), || Rc::new(RefCell::new(Vec::new())));
+        self.sections = sections;
         self.last_drive_order = drive_order;
+        self.last_drive_sections = drive_sections;
+        self.last_section_names = section_names;
+        self.last_clouds_in_sidebar = clouds_in_sidebar;
         cx.notify();
     }
 
@@ -247,7 +346,21 @@ impl ThisPc {
             return self.folder_bounds.borrow().get(index).copied();
         }
         let index = self.drives.iter().position(|tile| tile.path.same(&path))?;
-        self.drive_bounds.borrow().get(index).copied()
+        self.bounds_of_drive(index)
+    }
+
+    fn bounds_of_drive(&self, drive_index: usize) -> Option<Bounds<Pixels>> {
+        for (sec_idx, sec) in self.sections.iter().enumerate() {
+            if sec.range.contains(&drive_index) {
+                return self
+                    .section_bounds
+                    .get(sec_idx)?
+                    .borrow()
+                    .get(drive_index - sec.range.start)
+                    .copied();
+            }
+        }
+        None
     }
 
     /// The path a tile opens, by its index (folders first).
@@ -437,7 +550,7 @@ impl ThisPc {
         let tile = if index < known {
             self.folder_bounds.borrow().get(index).copied()
         } else {
-            self.drive_bounds.borrow().get(index - known).copied()
+            self.bounds_of_drive(index - known)
         };
         let Some(tile) = tile else {
             return;
@@ -522,14 +635,12 @@ impl ThisPc {
             _ => return,
         };
         let (columns_known, columns_drives) = self.columns(window);
-        let target = model::step(
-            current,
-            step,
-            self.known.len(),
-            self.drives.len(),
-            columns_known,
-            columns_drives,
-        );
+        let mut grid_sections = Vec::with_capacity(1 + self.sections.len());
+        grid_sections.push((self.known.len(), columns_known));
+        for sec in &self.sections {
+            grid_sections.push((sec.range.len(), columns_drives));
+        }
+        let target = model::step_sections(current, step, &grid_sections);
         if let Some(target) = target {
             if let Some(focus) = self.focus_at(target) {
                 focus.focus(window, cx);
@@ -596,29 +707,9 @@ impl Render for ThisPc {
             .gap(space(model::FOLDER_GAP_REM / 0.25))
             .children(folders);
 
-        let devices_header = devices_header(self.totals, &t);
-
-        let drive_places = Rc::clone(&self.drive_bounds);
         let known = self.known.len();
-        let drives = self
-            .drives
-            .iter()
-            .enumerate()
-            .map(|(i, tile)| self.render_drive(known + i, tile, drive_card(i), &t, &*window, cx));
-        let drive_grid = row_start()
-            .on_children_prepainted(move |places, _, _| *drive_places.borrow_mut() = places)
-            .id("this-pc-drives")
-            .role(Role::Group)
-            .aria_label(t!("Devices and drives"))
-            .test_support()
-            // The tiles of a row are as tall as the tallest of them.
-            .items_stretch()
-            .flex_wrap()
-            .gap(space(3.))
-            .children(drives);
-
         let index_card = self.render_index_card(&t, cx);
-        let body = col()
+        let mut body = col()
             .w_full()
             .px(space(6.))
             .py(space(5.))
@@ -631,9 +722,32 @@ impl Render for ThisPc {
                     .child(t!("Folders")),
             )
             .child(folder_grid)
-            .children(index_card)
-            .child(devices_header)
-            .child(drive_grid);
+            .children(index_card);
+
+        for (sec_idx, sec) in self.sections.iter().enumerate() {
+            let header = section_header(sec.section, &sec.title, sec.totals, sec_idx == 0, &t);
+            let bounds_cell = self.section_bounds.get(sec_idx).cloned().unwrap_or_default();
+            let tiles = self.drives[sec.range.clone()].iter().enumerate().map(|(offset, tile)| {
+                self.render_drive(known + sec.range.start + offset, tile, drive_card(offset), &t, &*window, cx)
+            });
+            let grid_id: ElementId = if sec.section == SidebarSection::ThisPc {
+                "this-pc-drives".into()
+            } else {
+                SharedString::from(format!("this-pc-drives-{}", sec.section.code())).into()
+            };
+            let drive_grid = row_start()
+                .on_children_prepainted(move |places, _, _| *bounds_cell.borrow_mut() = places)
+                .id(grid_id)
+                .role(Role::Group)
+                .aria_label(crate::kit::spoken(sec.title.clone()))
+                .test_support()
+                // The tiles of a row are as tall as the tallest of them.
+                .items_stretch()
+                .flex_wrap()
+                .gap(space(3.))
+                .children(tiles);
+            body = body.child(header).child(drive_grid);
+        }
 
         div()
             .id("this-pc")
@@ -651,8 +765,126 @@ impl Render for ThisPc {
     }
 }
 
-/// The title over the drives, with the total of what they hold.
-fn devices_header(totals: Option<model::Totals>, t: &theme::Tokens) -> Div {
+/// Groups drives and cloud folders into ordered sections, keeping focus handles matched by path.
+fn build_drive_sections(
+    drives: &[Drive],
+    clouds: &[CloudDrive],
+    drive_order: &[String],
+    drive_sections: &BTreeMap<String, String>,
+    section_names: &BTreeMap<String, String>,
+    old_drives: &[(Location, FocusHandle)],
+    cx: &mut Context<ThisPc>,
+) -> (Vec<DriveTile>, Vec<DriveSection>) {
+    let focus_for = |path: &Location, slot: usize, cx: &mut Context<ThisPc>| {
+        old_drives
+            .iter()
+            .find(|(p, _)| p.same(path))
+            .map(|(_, f)| f.clone())
+            .or_else(|| old_drives.get(slot).map(|(_, f)| f.clone()))
+            .unwrap_or_else(|| cx.focus_handle().tab_stop(true))
+    };
+
+    let mut drive_tiles = Vec::new();
+    let mut sections = Vec::new();
+    for section in [
+        SidebarSection::ThisPc,
+        SidebarSection::CloudDrives,
+        SidebarSection::Network,
+        SidebarSection::Linux,
+    ] {
+        let section_drives: Vec<Drive> = drives
+            .iter()
+            .filter(|d| model::section_of_drive(d, drive_sections) == section)
+            .cloned()
+            .collect();
+        let start = drive_tiles.len();
+        if section == SidebarSection::CloudDrives {
+            enum CloudEntry<'a> {
+                Drive(&'a Drive),
+                Folder(&'a CloudDrive, String),
+            }
+            impl CloudEntry<'_> {
+                fn key(&self) -> &str {
+                    match self {
+                        Self::Drive(d) => d.path.as_str(),
+                        Self::Folder(_, text) => text.as_str(),
+                    }
+                }
+            }
+            let mut entries: Vec<CloudEntry<'_>> = section_drives.iter().map(CloudEntry::Drive).collect();
+            for cloud in clouds {
+                let place = Location::from_path(&cloud.path);
+                if drives.iter().any(|d| Location::parse(&d.path).same(&place)) {
+                    continue;
+                }
+                entries.push(CloudEntry::Folder(cloud, place.text().into_owned()));
+            }
+            for entry in order_drives(entries, CloudEntry::key, drive_order) {
+                let slot = drive_tiles.len();
+                match entry {
+                    CloudEntry::Drive(d) => {
+                        let loc = Location::parse(&d.path);
+                        let focus = focus_for(&loc, slot, cx);
+                        drive_tiles.push(DriveTile::new(d, focus, true));
+                    }
+                    CloudEntry::Folder(cloud, _) => {
+                        let loc = Location::from_path(&cloud.path);
+                        let focus = focus_for(&loc, slot, cx);
+                        drive_tiles.push(DriveTile::cloud_folder(cloud, focus));
+                    }
+                }
+            }
+        } else {
+            for d in order_drives(section_drives.clone(), |d| d.path.as_str(), drive_order) {
+                let slot = drive_tiles.len();
+                let loc = Location::parse(&d.path);
+                let focus = focus_for(&loc, slot, cx);
+                drive_tiles.push(DriveTile::new(&d, focus, false));
+            }
+        }
+        let end = drive_tiles.len();
+        if end > start {
+            sections.push(DriveSection {
+                section,
+                title: section_title(section, section_names),
+                totals: model::totals(&section_drives),
+                range: start..end,
+            });
+        }
+    }
+    if sections.is_empty() {
+        sections.push(DriveSection {
+            section: SidebarSection::ThisPc,
+            title: section_title(SidebarSection::ThisPc, section_names),
+            totals: None,
+            range: 0..0,
+        });
+    }
+    (drive_tiles, sections)
+}
+
+/// The heading title for a drive section on This PC, respecting custom sidebar section names.
+fn section_title(section: SidebarSection, names: &BTreeMap<String, String>) -> SharedString {
+    if let Some(custom) = section.custom_name(names) {
+        return SharedString::from(custom.to_owned());
+    }
+    match section {
+        SidebarSection::ThisPc => t!("Devices and drives"),
+        SidebarSection::CloudDrives => t!("Cloud drives"),
+        SidebarSection::Network => t!("Network"),
+        SidebarSection::Linux => t!("Linux"),
+        _ => t!(section.title()),
+    }
+}
+
+/// The title over a drive section, with the total of what its mounted drives hold.
+fn section_header(
+    section: SidebarSection,
+    title: &SharedString,
+    totals: Option<model::Totals>,
+    first: bool,
+    t: &theme::Tokens,
+) -> Div {
     let totals = totals.map(|totals| {
         let sentence = t!(
             "Total: {used} used of {capacity}",
@@ -666,8 +898,13 @@ fn devices_header(totals: Option<model::Totals>, t: &theme::Tokens) -> Div {
             &[sentence.as_ref(), free.as_ref(), percent.as_ref()],
             i18n::Separator::Comma,
         );
+        let totals_id: ElementId = if section == SidebarSection::ThisPc {
+            "this-pc-totals".into()
+        } else {
+            SharedString::from(format!("this-pc-totals-{}", section.code())).into()
+        };
         row_start()
-            .id("this-pc-totals")
+            .id(totals_id)
             .items_center()
             .gap(space(2.5))
             .whitespace_nowrap()
@@ -704,13 +941,13 @@ fn devices_header(totals: Option<model::Totals>, t: &theme::Tokens) -> Div {
         .justify_between()
         .items_center()
         .gap(space(2.))
-        .mt(space(8.))
+        .mt(space(if first { 8. } else { 6. }))
         .mb(space(3.))
         .child(
             div()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(theme::size::SM)
-                .child(t!("Devices and drives")),
+                .child(isolate(title.clone())),
         )
         .children(totals)
 }

@@ -3456,3 +3456,70 @@ fn ctrl_shift_s_asks_which_folder_the_selection_goes_to(cx: &mut TestAppContext)
     settle(&mut visual);
     assert_eq!(role_of(&mut visual, "Move 1 item to…"), Some(Role::TextInput));
 }
+
+#[gpui_kit::test]
+fn refresh_all_button_refreshes_drives(cx: &mut TestAppContext) {
+    let _guard = testing::lock();
+    let captured: std::rc::Rc<std::cell::RefCell<Option<FakeDisk>>> = std::rc::Rc::default();
+    let (mut visual, _workspace) = open_workspace_on(cx, false, |disk| {
+        disk.set_drives(vec![explorer::Drive {
+            path: "C:\\".into(),
+            label: "Windows".into(),
+            kind: explorer::DriveKind::Fixed,
+            fs: "NTFS".into(),
+            total: 1000,
+            free: 500,
+        }]);
+        *captured.borrow_mut() = Some(disk.clone());
+    });
+    let disk = captured.borrow().clone().expect("disk captured");
+    assert_eq!(visual.update(|_, cx| explorer::explorer(cx).read(cx).drives().len()), 1);
+    disk.set_drives(vec![
+        explorer::Drive {
+            path: "C:\\".into(),
+            label: "Windows".into(),
+            kind: explorer::DriveKind::Fixed,
+            fs: "NTFS".into(),
+            total: 1000,
+            free: 500,
+        },
+        explorer::Drive {
+            path: "G:\\".into(),
+            label: "Data".into(),
+            kind: explorer::DriveKind::Fixed,
+            fs: "NTFS".into(),
+            total: 2000,
+            free: 1000,
+        },
+    ]);
+    visual.update(|window, cx| {
+        window.render_frame(cx);
+        window.click("workspace-refresh-all", cx);
+    });
+    settle(&mut visual);
+    assert_eq!(
+        visual.update(|_, cx| {
+            explorer::explorer(cx)
+                .read(cx)
+                .drives()
+                .iter()
+                .map(|d| d.path.clone())
+                .collect::<Vec<_>>()
+        }),
+        ["C:\\", "G:\\"]
+    );
+    disk.set_drives(vec![explorer::Drive {
+        path: "C:\\".into(),
+        label: "Windows".into(),
+        kind: explorer::DriveKind::Fixed,
+        fs: "NTFS".into(),
+        total: 1000,
+        free: 500,
+    }]);
+    visual.update(|window, cx| {
+        window.render_frame(cx);
+        window.click("workspace-refresh-all", cx);
+    });
+    settle(&mut visual);
+    assert_eq!(visual.update(|_, cx| explorer::explorer(cx).read(cx).drives().len()), 1);
+}

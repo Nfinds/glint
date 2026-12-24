@@ -7,6 +7,8 @@
 use crate::components::status_bar::index::{Index, IndexState};
 use crate::explorer::{Drive, DriveKind, droppable};
 use glint_model::location::Location;
+use glint_model::sidebar::{SidebarSection, drive_section, is_cloud_drive};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// The gap between the folders' cards, the same as the drives' (every card of a section the same width, the row shared
@@ -168,8 +170,25 @@ pub(super) fn card_width(index: usize, width: f32, min: f32, gap: f32, scale: f3
     Some((card + more) / scale)
 }
 
+/// The sidebar section a drive belongs to on This PC after applying manual overrides.
+pub(super) fn section_of_drive(d: &Drive, overrides: &BTreeMap<String, String>) -> SidebarSection {
+    let default = match d.kind {
+        DriveKind::Network => SidebarSection::Network,
+        DriveKind::Wsl => SidebarSection::Linux,
+        DriveKind::Fixed | DriveKind::Removable | DriveKind::Cdrom | DriveKind::Ram | DriveKind::Unknown => {
+            if is_cloud_drive(matches!(d.kind, DriveKind::Fixed | DriveKind::Unknown), &d.fs, &d.label) {
+                SidebarSection::CloudDrives
+            } else {
+                SidebarSection::ThisPc
+            }
+        }
+    };
+    drive_section(&d.path, default, overrides)
+}
+
 /// The tile a step from `index` lands on. The folders are tiles `0..known` and the drives follow them; each
 /// grid has its own columns. None when the step leaves the tiles (or there are none).
+#[cfg(test)]
 pub(super) fn step(
     index: usize,
     step: Step,
@@ -178,7 +197,13 @@ pub(super) fn step(
     columns_known: usize,
     columns_drives: usize,
 ) -> Option<usize> {
-    let total = known + drives;
+    step_sections(index, step, &[(known, columns_known), (drives, columns_drives)])
+}
+
+/// The tile a step from `index` lands on across contiguous tile sections of `(count, columns)`.
+/// Empty sections are skipped when moving up or down.
+pub(super) fn step_sections(index: usize, step: Step, sections: &[(usize, usize)]) -> Option<usize> {
+    let total: usize = sections.iter().map(|(count, _)| *count).sum();
     if index >= total {
         return None;
     }
@@ -188,32 +213,50 @@ pub(super) fn step(
         Step::Next => (index + 1 < total).then_some(index + 1),
         Step::Previous => index.checked_sub(1),
         Step::Up | Step::Down => {
-            let in_folders = index < known;
-            let (start, len, columns) = if in_folders {
-                (0, known, columns_known.max(1))
-            } else {
-                (known, drives, columns_drives.max(1))
-            };
-            let position = index - start;
-            let column = position % columns;
-            if step == Step::Down {
-                if position + columns < len {
-                    Some(start + position + columns)
-                } else if in_folders && drives > 0 {
-                    Some(known + column.min(drives - 1))
-                } else {
-                    None
+            let mut offset = 0usize;
+            let mut cur_sec = 0usize;
+            let mut cur_start = 0usize;
+            let mut cur_len = 0usize;
+            let mut cur_cols = 1usize;
+            for (sec_idx, &(count, cols)) in sections.iter().enumerate() {
+                if count > 0 && index < offset + count {
+                    cur_sec = sec_idx;
+                    cur_start = offset;
+                    cur_len = count;
+                    cur_cols = cols.max(1);
+                    break;
                 }
-            } else if position >= columns {
-                Some(start + position - columns)
-            } else if !in_folders && known > 0 {
-                // Up from the first row of drives: the folder in the same column of the last row of folders.
-                let columns = columns_known.max(1);
-                let last_row = (known - 1) / columns * columns;
-                Some((last_row + column).min(known - 1))
-            } else {
-                None
+                offset += count;
             }
+            let position = index - cur_start;
+            let column = position % cur_cols;
+            if step == Step::Down {
+                if position + cur_cols < cur_len {
+                    return Some(cur_start + position + cur_cols);
+                }
+                let mut next_start = cur_start + cur_len;
+                for &(count, _) in sections.iter().skip(cur_sec + 1) {
+                    if count > 0 {
+                        return Some(next_start + column.min(count - 1));
+                    }
+                    next_start += count;
+                }
+            } else {
+                if position >= cur_cols {
+                    return Some(cur_start + position - cur_cols);
+                }
+                let mut prev_end = cur_start;
+                for &(count, cols) in sections.iter().take(cur_sec).rev() {
+                    if count > 0 {
+                        let prev_start = prev_end - count;
+                        let prev_cols = cols.max(1);
+                        let last_row = (count - 1) / prev_cols * prev_cols;
+                        return Some(prev_start + (last_row + column).min(count - 1));
+                    }
+                    prev_end -= count;
+                }
+            }
+            None
         }
     }
 }
@@ -568,5 +611,67 @@ mod tests {
                 failed: vec![],
             }
         );
+    }
+
+    #[test]
+    fn section_of_drive_separates_local_cloud_network_and_wsl_with_overrides() {
+        let mut overrides = BTreeMap::new();
+        let make = |path: &str, label: &str, kind: DriveKind, fs: &str| Drive {
+            path: path.into(),
+            label: label.into(),
+            kind,
+            fs: fs.into(),
+            total: 0,
+            free: 0,
+        };
+        assert_eq!(
+            section_of_drive(&make("C:\\", "Windows", DriveKind::Fixed, "NTFS"), &overrides),
+            SidebarSection::ThisPc
+        );
+        assert_eq!(
+            section_of_drive(&make("M:\\", "Medien", DriveKind::Fixed, "FUSE-rclone"), &overrides),
+            SidebarSection::CloudDrives
+        );
+        assert_eq!(
+            section_of_drive(&make("E:\\", "Google Drive", DriveKind::Fixed, "FAT32"), &overrides),
+            SidebarSection::CloudDrives
+        );
+        assert_eq!(
+            section_of_drive(&make("Z:\\", "NAS", DriveKind::Network, "SMB"), &overrides),
+            SidebarSection::Network
+        );
+        assert_eq!(
+            section_of_drive(
+                &make(r"\\wsl.localhost\Ubuntu", "Ubuntu", DriveKind::Wsl, "WSL"),
+                &overrides
+            ),
+            SidebarSection::Linux
+        );
+        overrides.insert("M:\\".into(), "thisPc".into());
+        assert_eq!(
+            section_of_drive(&make("M:\\", "Medien", DriveKind::Fixed, "FUSE-rclone"), &overrides),
+            SidebarSection::ThisPc
+        );
+    }
+
+    #[test]
+    fn step_sections_moves_across_three_sections_and_skips_empty_ones() {
+        // Folders (4, cols=4), Local (2, cols=3), Cloud (2, cols=3).
+        let sections = [(4, 4), (2, 3), (2, 3)];
+        assert_eq!(step_sections(0, Step::Down, &sections), Some(4));
+        assert_eq!(step_sections(3, Step::Down, &sections), Some(5));
+        assert_eq!(step_sections(4, Step::Down, &sections), Some(6));
+        assert_eq!(step_sections(5, Step::Down, &sections), Some(7));
+        assert_eq!(step_sections(6, Step::Up, &sections), Some(4));
+        assert_eq!(step_sections(6, Step::Next, &sections), Some(7));
+        assert_eq!(step_sections(7, Step::Next, &sections), None);
+        assert_eq!(step_sections(0, Step::Previous, &sections), None);
+        assert_eq!(step_sections(0, Step::Last, &sections), Some(7));
+        assert_eq!(step_sections(7, Step::First, &sections), Some(0));
+
+        // Empty middle section is skipped cleanly.
+        let with_empty = [(3, 3), (0, 3), (2, 3)];
+        assert_eq!(step_sections(2, Step::Down, &with_empty), Some(4));
+        assert_eq!(step_sections(4, Step::Up, &with_empty), Some(1));
     }
 }

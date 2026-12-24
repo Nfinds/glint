@@ -454,7 +454,7 @@ fn tile_middle(visual: &mut VisualTestContext, view: &Entity<ThisPc>, index: usi
         let places = if index < known {
             v.folder_bounds.borrow().get(index).copied()
         } else {
-            v.drive_bounds.borrow().get(index - known).copied()
+            v.bounds_of_drive(index - known)
         };
         places.map(|bounds| bounds.center())
     });
@@ -643,7 +643,7 @@ fn the_arrow_keys_scroll_the_page_to_bring_the_focused_tile_into_view(cx: &mut T
     press(&mut visual, "end");
     frame(&mut visual);
     let last = view
-        .read_with(&visual, |v, _| v.drive_bounds.borrow().last().copied())
+        .read_with(&visual, |v, _| v.bounds_of_drive(v.drives.len().saturating_sub(1)))
         .expect("the last drive is painted");
     let page = view.read_with(&visual, |v, _| v.scroll.bounds());
     assert!(
@@ -967,4 +967,82 @@ fn drive_tiles_follow_the_saved_sidebar_drive_order(cx: &mut TestAppContext) {
     });
     settle(&mut visual);
     assert_eq!(paths(&mut visual, &view), ["E:\\", "C:\\", "D:\\"]);
+}
+
+#[gpui_kit::test]
+fn local_and_cloud_drives_are_grouped_separately_with_local_totals_and_keyboard_navigation(cx: &mut TestAppContext) {
+    let _guard = testing::lock();
+    let drives = vec![
+        drive("C:\\", "Windows", DriveKind::Fixed, "NTFS", 500, 200),
+        drive("D:\\", "TOSHIBA EXT", DriveKind::Fixed, "NTFS", 1000, 900),
+        drive("M:\\", "Medien", DriveKind::Fixed, "FUSE-rclone", 5000, 4900),
+    ];
+    let (mut visual, view, _explorer, _disk) = setup(cx, drives, false);
+    visual.update(|_, cx| {
+        state::update(cx, |s| {
+            s.clouds.in_sidebar = true;
+            s.sidebar_drive_order = ["C:\\", "D:\\", "M:\\"].map(String::from).to_vec();
+            s.sidebar_section_names.insert("thisPc".into(), "Festplatten".into());
+            s.sidebar_section_names
+                .insert("cloudDrives".into(), "Cloud-Festplatten".into());
+        });
+        view.update(cx, |this, cx| {
+            this.set_clouds(
+                vec![
+                    CloudDrive {
+                        name: "Proton Drive".into(),
+                        path: "C:\\Users\\me\\Proton Drive".into(),
+                    },
+                    // Duplicate of mounted M:\ must be ignored.
+                    CloudDrive {
+                        name: "Medien".into(),
+                        path: "M:\\".into(),
+                    },
+                ],
+                cx,
+            );
+        });
+    });
+    settle(&mut visual);
+    assert_eq!(role_of(&mut visual, "Festplatten"), Some(Role::Group));
+    assert_eq!(role_of(&mut visual, "Cloud-Festplatten"), Some(Role::Group));
+    assert_eq!(role_of(&mut visual, "Proton Drive"), Some(Role::Button));
+    // Local total sums only C: (500/200) and D: (1000/900) => 400 used of 1500, 1100 free, 27%.
+    let local_total = format!(
+        "Total: {} used of {}, {} free, 27%",
+        format_size(400),
+        format_size(1500),
+        format_size(1100)
+    );
+    assert_eq!(role_of(&mut visual, &local_total), Some(Role::Group));
+    view.read_with(&visual, |this, _| {
+        assert_eq!(this.sections.len(), 2);
+        assert_eq!(this.sections[0].section, SidebarSection::ThisPc);
+        assert_eq!(this.sections[0].range, 0..2);
+        assert_eq!(this.sections[1].section, SidebarSection::CloudDrives);
+        assert_eq!(this.sections[1].range, 2..4);
+    });
+    // Keyboard moves Folders (0) -> Local drives (2) -> Cloud drives (4) and back.
+    focus_first_tile(&mut visual);
+    visual.simulate_keystrokes("down");
+    frame(&mut visual);
+    assert_eq!(
+        visual.update(|window, cx| view.read(cx).focused_tile(window)),
+        Some(2),
+        "Down from Folders lands on first local drive"
+    );
+    visual.simulate_keystrokes("down");
+    frame(&mut visual);
+    assert_eq!(
+        visual.update(|window, cx| view.read(cx).focused_tile(window)),
+        Some(4),
+        "Down from Local drives lands on first cloud drive"
+    );
+    visual.simulate_keystrokes("up");
+    frame(&mut visual);
+    assert_eq!(
+        visual.update(|window, cx| view.read(cx).focused_tile(window)),
+        Some(2),
+        "Up from Cloud drives returns to first local drive"
+    );
 }
