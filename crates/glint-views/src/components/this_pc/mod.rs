@@ -123,7 +123,6 @@ impl DriveTile {
 /// A grouped section of drive tiles on This PC (local drives, cloud drives, network, Linux).
 struct DriveSection {
     section: SidebarSection,
-    title: SharedString,
     totals: Option<model::Totals>,
     range: Range<usize>,
 }
@@ -315,8 +314,7 @@ impl ThisPc {
             clouds,
             &last_sidebar.drive_order,
             &last_sidebar.drive_sections,
-            &last_sidebar.section_names,
-            &old_drives,
+            old_drives,
             cx,
         );
 
@@ -786,7 +784,8 @@ impl ThisPc {
     ) -> Div {
         let sec = &self.sections[sec_idx];
         let known = self.known.len();
-        let header = section_header(sec.section, &sec.title, sec.totals, t);
+        let title = section_title(sec.section, &self.last_sidebar.section_names);
+        let header = section_header(sec.section, &title, sec.totals, t);
         let bounds_cell = self.section_bounds.get(sec_idx).cloned().unwrap_or_default();
         let tiles = self.drives[sec.range.clone()].iter().enumerate().map(|(offset, tile)| {
             self.render_drive(
@@ -807,7 +806,7 @@ impl ThisPc {
             .on_children_prepainted(move |places, _, _| *bounds_cell.borrow_mut() = places)
             .id(grid_id)
             .role(Role::Group)
-            .aria_label(crate::kit::spoken(sec.title.clone()))
+            .aria_label(crate::kit::spoken(title))
             .test_support()
             // The tiles of a row are as tall as the tallest of them.
             .items_stretch()
@@ -824,15 +823,14 @@ fn build_drive_sections(
     clouds: &[CloudDrive],
     drive_order: &[String],
     drive_sections: &BTreeMap<String, String>,
-    section_names: &BTreeMap<String, String>,
-    old_drives: &[(Location, FocusHandle)],
+    mut old_drives: Vec<(Location, FocusHandle)>,
     cx: &mut Context<ThisPc>,
 ) -> (Vec<DriveTile>, Vec<DriveSection>) {
-    let focus_for = |path: &Location, cx: &mut Context<ThisPc>| {
+    let mut focus_for = |path: &Location, cx: &mut Context<ThisPc>| {
         old_drives
             .iter()
-            .find(|(p, _)| p.same(path))
-            .map_or_else(|| cx.focus_handle().tab_stop(true), |(_, f)| f.clone())
+            .position(|(p, _)| p.same(path))
+            .map_or_else(|| cx.focus_handle().tab_stop(true), |idx| old_drives.swap_remove(idx).1)
     };
 
     let mut drive_tiles = Vec::new();
@@ -895,7 +893,6 @@ fn build_drive_sections(
         if end > start {
             sections.push(DriveSection {
                 section,
-                title: section_title(section, section_names),
                 totals: model::totals(&section_drives),
                 range: start..end,
             });
@@ -904,7 +901,6 @@ fn build_drive_sections(
     if sections.is_empty() {
         sections.push(DriveSection {
             section: SidebarSection::ThisPc,
-            title: section_title(SidebarSection::ThisPc, section_names),
             totals: None,
             range: 0..0,
         });

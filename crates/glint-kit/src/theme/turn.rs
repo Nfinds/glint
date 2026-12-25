@@ -153,7 +153,7 @@ fn step(cx: &mut App) -> bool {
 /// Smoothly updates the live accent tokens on screen without modifying `coming(cx)` / `settled(cx)`.
 /// Skips while a full theme transition is active so the two never fight.
 pub(super) fn pulse_accent(cx: &mut App, accent: Hsla, second: Hsla) {
-    if !cx.has_global::<Shown>() {
+    if !cx.has_global::<Shown>() || cx.reduce_motion() {
         return;
     }
     if !matches!(

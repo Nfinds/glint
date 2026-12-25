@@ -210,9 +210,18 @@ pub(super) fn ask_each(
     letters.iter().map(given).collect()
 }
 
-/// Whether a WSL distribution's `BasePath` exists on disk (handles `\\?\`-prefixed registry values).
+/// Whether a WSL distribution's `BasePath` exists on disk (handles `\\?\` and `\\?\UNC\` verbatim registry values).
 fn base_path_exists(base: &str) -> bool {
     let trimmed = base.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    if let Some(unc) = trimmed
+        .strip_prefix(r"\\?\UNC\")
+        .or_else(|| trimmed.strip_prefix(r"\\?\unc\"))
+    {
+        return Path::new(&format!(r"\\{unc}")).exists();
+    }
     let clean = trimmed.strip_prefix(r"\\?\").unwrap_or(trimmed);
     clean.is_empty() || Path::new(clean).exists()
 }
@@ -301,6 +310,7 @@ mod tests {
         assert!(base_path_exists(&format!(r"\\?\{existing_str}")));
         assert!(!base_path_exists(&missing_str));
         assert!(!base_path_exists(&format!(r"\\?\{missing_str}")));
+        assert!(!base_path_exists(r"\\?\UNC\glint-nonexistent-host.invalid\share"));
         assert!(base_path_exists(""));
     }
 }
