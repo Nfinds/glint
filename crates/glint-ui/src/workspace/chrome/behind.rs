@@ -7,7 +7,7 @@ use crate::kit::prelude::*;
 use crate::theme::{self, Region};
 use crate::workspace::{LIGHT_TURNS_IN, Workspace};
 use crate::{explorer, state};
-use glint_model::style::{GlowFrom, SheetShape, StickOn};
+use glint_model::style::{GlowFrom, GlowMotion, SheetShape, StickOn};
 use std::time::Instant;
 
 /// The light behind the window, and while it turns, the one it is leaving.
@@ -148,17 +148,34 @@ impl Workspace {
         ));
         let Light { now, from, turn, .. } = self.light;
 
-        let picture = |light: crate::art::Light| layer().child(light.over_all(Corners::default()));
-        let turns = self.light.turned_at.is_some() && !cx.reduce_motion();
-        let fade = || Animation::new(LIGHT_TURNS_IN).with_easing(ease_in_out);
-        let lights = if turns {
-            // The old light goes as the new one comes.
-            let going = from.map(|from| {
-                picture(from).with_animation(("light-going", turn), fade(), |old, delta| old.opacity(1. - delta))
-            });
-            let coming = now.map(|now| picture(now).with_animation(("light-coming", turn), fade(), Styled::opacity));
-            layer().children(going).children(coming)
+        let glow = theme::glow(cx);
+        let light = if glow.motion == GlowMotion::Still {
+            let picture = |light: crate::art::Light| layer().child(light.over_all(Corners::default()));
+            let turns = self.light.turned_at.is_some() && !cx.reduce_motion();
+            let fade = || Animation::new(LIGHT_TURNS_IN).with_easing(ease_in_out);
+            if turns {
+                // The old light goes as the new one comes.
+                let going = from.map(|from| {
+                    picture(from).with_animation(("light-going", turn), fade(), |old, delta| old.opacity(1. - delta))
+                });
+                let coming =
+                    now.map(|now| picture(now).with_animation(("light-coming", turn), fade(), Styled::opacity));
+                layer().children(going).children(coming)
+            } else {
+                layer().children(now.map(picture))
+            }
         } else {
+            let cycle = theme::glow_cycle(cx);
+            let t_copy = t.clone();
+            let picture = move |light: crate::art::Light| {
+                layer().child(light.over_all_moving(
+                    glow.motion,
+                    cycle.clone(),
+                    Corners::default(),
+                    glow,
+                    t_copy.clone(),
+                ))
+            };
             layer().children(now.map(picture))
         };
         // While another window is in front the light is at half. It goes there, and comes back, from wherever it is: a window
@@ -171,7 +188,7 @@ impl Workspace {
             window,
             cx,
         );
-        lights.opacity(lit).into_any_element()
+        light.opacity(lit).into_any_element()
     }
 }
 

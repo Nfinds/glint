@@ -580,6 +580,20 @@ choice! {
 }
 
 choice! {
+    /// How the light behind the window and the accent move while the window is in front.
+    GlowMotion {
+        /// Stays where it is.
+        Still "still" english!("Still"),
+        /// Slowly orbits around the window's edges.
+        Orbit "orbit" english!("Orbit"),
+        /// Slowly cycles between the theme's accent colors.
+        Cycle "cycle" english!("Cycle colors"),
+        /// Both orbits around the edges and cycles between the accent colors.
+        Prism "prism" english!("Orbit and cycle"),
+    } default Still
+}
+
+choice! {
     /// What is drawn on the window, under everything that is on it.
     Pattern {
         /// Nothing.
@@ -1121,6 +1135,8 @@ pub struct Glow {
     pub strength: Percent,
     /// Where it comes from.
     pub shape: GlowShape,
+    /// How the light and accent move while the window is in front.
+    pub motion: GlowMotion,
     /// How much of the window, with its light and its pattern, is seen through the sheet the files are on.
     /// [`Glow::USUAL`] is what Glint lets through, and 0 is nothing.
     pub through: Percent,
@@ -1160,6 +1176,7 @@ impl Default for Glow {
             from: GlowFrom::default(),
             strength: Self::USUAL,
             shape: GlowShape::default(),
+            motion: GlowMotion::default(),
             through: Self::USUAL,
             desktop: Self::DESKTOP,
         }
@@ -1515,6 +1532,7 @@ impl Serialize for Style {
             "density" => density,
             "glowFrom" => glow.from,
             "glowShape" => glow.shape,
+            "glowMotion" => glow.motion,
             "glowStrength" => glow.strength,
             "seeThrough" => glow.through,
             "desktop" => glow.desktop,
@@ -1582,6 +1600,7 @@ lenient_deserialize!(Style {
     "density" => density,
     "glowFrom" => glow.from,
     "glowShape" => glow.shape,
+    "glowMotion" => glow.motion,
     "glowStrength" => glow.strength,
     "seeThrough" => glow.through,
     "desktop" => glow.desktop,

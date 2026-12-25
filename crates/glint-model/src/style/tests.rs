@@ -93,6 +93,7 @@ fn dressed() -> Style {
             from: GlowFrom::Own,
             strength: Percent::new(80),
             shape: GlowShape::Horizon,
+            motion: GlowMotion::Prism,
             through: Percent::new(90),
             desktop: Percent::new(60),
         },
@@ -1233,5 +1234,37 @@ fn a_mixer_keeps_its_hue_through_gray_and_black() {
             saturation: 0.5,
             value: 0.
         }
+    );
+}
+
+#[test]
+fn glow_motion_round_trips_and_defaults_to_still() {
+    assert_eq!(Style::default().glow.motion, GlowMotion::Still);
+    let mut style = Style::default();
+    style.glow.motion = GlowMotion::Prism;
+    let json = serde_json::to_string(&style).unwrap();
+    assert!(json.contains("\"glowMotion\":\"prism\""), "{json}");
+    let back: Style = serde_json::from_str(&json).unwrap();
+    assert_eq!(back.glow.motion, GlowMotion::Prism);
+}
+
+#[test]
+#[ignore = "verifies an external theme JSON file via GLINT_VERIFY_THEME"]
+fn verify_theme_file_drawings() {
+    let path = std::env::var("GLINT_VERIFY_THEME").expect("GLINT_VERIFY_THEME set");
+    let raw = std::fs::read_to_string(&path).expect("read theme JSON");
+    let json: serde_json::Value = serde_json::from_str(&raw).expect("valid JSON");
+    let drawings = json["style"]["drawings"].as_object().expect("drawings object");
+    for (name, svg) in drawings {
+        let svg_str = svg.as_str().expect("svg string");
+        Drawing::read(svg_str).unwrap_or_else(|err| panic!("drawing '{name}' failed: {err}"));
+    }
+    let parsed = ThemeFile::parse(&raw).expect("ThemeFile::parse");
+    let kept = parsed.style.drawings.iter().count();
+    assert_eq!(kept, drawings.len(), "some drawings were dropped");
+    eprintln!(
+        "VERIFIED {kept}/{} drawings in {path} (glowMotion={:?})",
+        drawings.len(),
+        parsed.style.glow.motion
     );
 }

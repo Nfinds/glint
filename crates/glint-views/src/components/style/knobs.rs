@@ -13,8 +13,9 @@ use crate::{i18n, t};
 use glint_model::store::Settings;
 use glint_model::style::{
     AccentFrom, Address, BarAlign, BarEdge, BarFill, BarShape, BarWords, Buttons, Corners, Density, Depth, Film,
-    GlassKind, GlassOn, GlowFrom, GlowShape, HeadAlign, HeadCase, HeadCover, HeadSize, HeadWeight, Icons, Lines, Marks,
-    Mirrors, Motion, Names, Pattern, Rows, Scene, SheetShape, SidebarAt, Strokes, TabsAt, Tiles, Tones, Weather,
+    GlassKind, GlassOn, GlowFrom, GlowMotion, GlowShape, HeadAlign, HeadCase, HeadCover, HeadSize, HeadWeight, Icons,
+    Lines, Marks, Mirrors, Motion, Names, Pattern, Rows, Scene, SheetShape, SidebarAt, Strokes, TabsAt, Tiles, Tones,
+    Weather,
 };
 use glint_model::wallpaper::Percent;
 
@@ -487,6 +488,7 @@ const OF_WINDOW: &[&str] = &[
     "glow-from",
     "color-glow",
     "glow-shape",
+    "glow-motion",
     "glow",
     "see-through",
     "desktop",
@@ -609,6 +611,14 @@ pub(crate) static LIGHT: Section = Section {
             None,
             GlowShape,
             glow.shape,
+            Shown::Words
+        ),
+        pick!(
+            "glow-motion",
+            t!("Motion of the light"),
+            Some(t!("Orbits or cycles the accent colors while Glint is in front")),
+            GlowMotion,
+            glow.motion,
             Shown::Words
         ),
         level!(
@@ -1078,7 +1088,7 @@ mod tests {
     #[test]
     fn a_part_has_every_knob_that_is_named_for_it() {
         let counts = [
-            (Part::Window, 17),
+            (Part::Window, 18),
             (Part::Title, 4),
             (Part::Address, 2),
             (Part::Mark, 1),
