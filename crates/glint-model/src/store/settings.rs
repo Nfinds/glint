@@ -307,6 +307,15 @@ pub struct Settings {
     /// The sidebar's sections in the order they were put in, each by its code
     /// ([`crate::sidebar::SidebarSection::code`]). Not written while they stand as they come.
     pub sidebar_order: Vec<String>,
+    /// Drives and cloud folders in the order the person put them in, by root/path (case-insensitive).
+    /// Not written while empty.
+    pub sidebar_drive_order: Vec<String>,
+    /// Manual section overrides for drive letters (`"thisPc"` or `"cloudDrives"`), keyed by drive root.
+    /// Not written while empty.
+    pub sidebar_drive_sections: BTreeMap<String, String>,
+    /// Custom titles for sidebar sections, keyed by [`crate::sidebar::SidebarSection::code`].
+    /// Not written while empty.
+    pub sidebar_section_names: BTreeMap<String, String>,
     /// The item menu's "Rename as": patterns of the batch renamer, applied in one press (`{now:yyyyMMdd}_{name}`).
     pub quick_renames: Vec<String>,
     /// New's quick folders: the names a folder made in one press gets, dates in them (`{now:yyyy-MM-dd}`).
@@ -384,7 +393,7 @@ pub struct PreviewSettings {
 }
 
 /// The strip under a preview: what of it was left open.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct StripSettings {
     /// Whether the details are open as rows rather than folded to one line, off by default.
     pub details_open: bool,
@@ -748,6 +757,9 @@ impl Default for Settings {
             sidebar_folded: Vec::new(),
             sidebar_hidden: Vec::new(),
             sidebar_order: Vec::new(),
+            sidebar_drive_order: Vec::new(),
+            sidebar_drive_sections: BTreeMap::new(),
+            sidebar_section_names: BTreeMap::new(),
             quick_renames: strings(&QUICK_RENAMES),
             quick_folders: strings(&["{now:yyyy-MM-dd}", "{now:yyyyMMdd_HHmm}"]),
             custom_commands: Vec::new(),
@@ -760,10 +772,7 @@ impl Default for Settings {
                 list_thumbnails: true,
                 windows_previewers: true,
             },
-            strip: StripSettings {
-                details_open: false,
-                labels_open: false,
-            },
+            strip: StripSettings::default(),
             folder: FolderSettings {
                 per_folder_views: true,
                 show_readme: true,
@@ -878,6 +887,9 @@ impl Settings {
             is_chosen(&self.sidebar_width),
             is_chosen(&self.sidebar_hidden),
             is_chosen(&self.sidebar_order),
+            is_chosen(&self.sidebar_drive_order),
+            is_chosen(&self.sidebar_drive_sections),
+            is_chosen(&self.sidebar_section_names),
             self.clouds.in_sidebar,
             self.rail.opens_on_hover,
             self.hides.head,
@@ -980,6 +992,9 @@ impl Serialize for Settings {
         out.serialize_field("sidebarFolded", &self.sidebar_folded)?;
         write_chosen(&mut out, "sidebarHidden", &self.sidebar_hidden)?;
         write_chosen(&mut out, "sidebarOrder", &self.sidebar_order)?;
+        write_chosen(&mut out, "sidebarDriveOrder", &self.sidebar_drive_order)?;
+        write_chosen(&mut out, "sidebarDriveSections", &self.sidebar_drive_sections)?;
+        write_chosen(&mut out, "sidebarSectionNames", &self.sidebar_section_names)?;
         write_chosen(&mut out, "sidebarClouds", &self.clouds.in_sidebar)?;
         write_chosen(&mut out, "sidebarOpensOnHover", &self.rail.opens_on_hover)?;
         write_chosen(&mut out, "hideHead", &self.hides.head)?;
@@ -1092,6 +1107,9 @@ lenient_deserialize!(Settings {
     "sidebarFolded" => sidebar_folded,
     "sidebarHidden" => sidebar_hidden,
     "sidebarOrder" => sidebar_order,
+    "sidebarDriveOrder" => sidebar_drive_order,
+    "sidebarDriveSections" => sidebar_drive_sections,
+    "sidebarSectionNames" => sidebar_section_names,
     "sidebarClouds" => clouds.in_sidebar,
     "sidebarOpensOnHover" => rail.opens_on_hover,
     "hideHead" => hides.head,

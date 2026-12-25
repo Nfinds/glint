@@ -188,15 +188,14 @@ impl MenuHost {
                 };
                 window.push_notification(notice, cx);
             }
-            Task::TogglePin(place) => pins::toggle(&place, window, cx),
             Task::PinItems { items, pin } => pins::set(&items, pin, window, cx),
-            Task::NamePin(place) => pins::ask_name(window, cx, place),
-            Task::MovePin { place, target } => pins::move_to(&place, &target, window, cx),
-            Task::PutPin { place, section } => {
-                let kind = glint_model::store::PinKind::Folder;
-                pins::put_in(&place, kind, section, None, window, cx);
-            }
-            Task::HideInSidebar(part) => crate::components::sidebar::hidden::hide(part, window, cx),
+            task @ (Task::TogglePin(_)
+            | Task::NamePin(_)
+            | Task::MovePin { .. }
+            | Task::PutPin { .. }
+            | Task::MoveDrive { .. }
+            | Task::PutDrive { .. }
+            | Task::HideInSidebar(_)) => Self::perform_pin_task(task, window, cx),
             Task::RefreshDrives => {
                 if let Some(explorer) = explorer {
                     explorer.update(cx, |e, cx| e.refresh_drives(cx).detach());
@@ -248,6 +247,33 @@ impl MenuHost {
                 cx.background_spawn(async move { crate::platform::launch::hand_to_explorer(&[folder.os_text()]) })
                     .detach();
             }
+        }
+    }
+
+    fn perform_pin_task(task: Task, window: &mut Window, cx: &mut App) {
+        match task {
+            Task::TogglePin(place) => crate::components::sidebar::pins::toggle(&place, window, cx),
+            Task::NamePin(place) => crate::components::sidebar::pins::ask_name(window, cx, place),
+            Task::MovePin { place, target } => {
+                crate::components::sidebar::pins::move_to(&place, &target, window, cx);
+            }
+            Task::PutPin { place, section } => {
+                let kind = glint_model::store::PinKind::Folder;
+                crate::components::sidebar::pins::put_in(&place, kind, section, None, window, cx);
+            }
+            Task::MoveDrive {
+                path,
+                target,
+                siblings,
+                defaults,
+            } => {
+                crate::components::sidebar::move_drive(&path, &target, &siblings, &defaults, cx);
+            }
+            Task::PutDrive { path, section, targets } => {
+                crate::components::sidebar::put_drive(&path, section, None, &targets, cx);
+            }
+            Task::HideInSidebar(part) => crate::components::sidebar::hidden::hide(part, window, cx),
+            _ => {}
         }
     }
 

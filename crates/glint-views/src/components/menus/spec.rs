@@ -553,6 +553,19 @@ pub enum Task {
         place: Location,
         section: glint_model::sidebar::SidebarSection,
     },
+    /// Moves a drive or cloud folder to `target`'s position inside its sidebar section.
+    MoveDrive {
+        path: String,
+        target: String,
+        siblings: Vec<String>,
+        defaults: Vec<String>,
+    },
+    /// Moves a drive letter between `This PC` and `Cloud drives` in the sidebar.
+    PutDrive {
+        path: String,
+        section: glint_model::sidebar::SidebarSection,
+        targets: Vec<String>,
+    },
     /// Hides a place Glint put in the sidebar ("Hide from sidebar"), with Undo.
     HideInSidebar(glint_model::sidebar::SidebarPart),
     /// Reads the drives again: This PC's Refresh.

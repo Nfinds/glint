@@ -165,6 +165,7 @@ mod tests {
             added: None,
             gutter: false,
             tile: false,
+            other_section: None,
         })
     }
 
@@ -211,6 +212,7 @@ mod tests {
     fn the_titles_of_pinned_and_quick_access_pin_what_is_dropped_on_them() {
         let title = |section| Row::Heading {
             section,
+            custom_name: None,
             link: None,
             active: false,
             first: false,

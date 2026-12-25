@@ -116,6 +116,18 @@ pub struct SidebarSeat {
     pub below: Option<Location>,
     /// The other section that it can be put in, when it is a pinned place: Quick access, or back from there.
     pub elsewhere: Option<SidebarSection>,
+    /// The drive or cloud folder above it in its section, when it can move up.
+    pub drive_above: Option<String>,
+    /// The drive or cloud folder below it in its section, when it can move down.
+    pub drive_below: Option<String>,
+    /// The drives and cloud folders of this section in their current order.
+    pub drive_siblings: Vec<String>,
+    /// The drives and cloud folders of this section in their default order.
+    pub drive_defaults: Vec<String>,
+    /// The other section this drive letter can move to (`ThisPc` <-> `CloudDrives`).
+    pub drive_section: Option<SidebarSection>,
+    /// The drives and cloud folders currently in `drive_section`, in their displayed order.
+    pub drive_targets: Vec<String>,
 }
 
 /// "Undo", saying what it takes back.
@@ -323,6 +335,52 @@ fn move_pin_rows(place: &Location, seat: &SidebarSeat) -> [Option<Node>; 3] {
     [
         row(t!("Move up in sidebar"), IconName::ArrowUp, &seat.above),
         row(t!("Move down in sidebar"), IconName::ArrowDown, &seat.below),
+        elsewhere,
+    ]
+}
+
+/// A drive or cloud folder up or down among the others in its sidebar section, or a drive letter moved between
+/// `This PC` and `Cloud drives`.
+fn move_drive_rows(place: &Location, seat: &SidebarSeat) -> [Option<Node>; 3] {
+    let path = place.text().into_owned();
+    let row = |label, icon, target: &Option<String>| {
+        let target = target.clone()?;
+        Some(
+            Entry::task(
+                label,
+                icon,
+                Task::MoveDrive {
+                    path: path.clone(),
+                    target,
+                    siblings: seat.drive_siblings.clone(),
+                    defaults: seat.drive_defaults.clone(),
+                },
+            )
+            .node(),
+        )
+    };
+    let elsewhere = seat.drive_section.and_then(|section| {
+        let (label, icon) = match section {
+            SidebarSection::CloudDrives => (t!("Move to Cloud drives"), IconName::Cloud),
+            SidebarSection::ThisPc => (t!("Move to This PC"), IconName::HardDrive),
+            _ => return None,
+        };
+        Some(
+            Entry::task(
+                label,
+                icon,
+                Task::PutDrive {
+                    path: path.clone(),
+                    section,
+                    targets: seat.drive_targets.clone(),
+                },
+            )
+            .node(),
+        )
+    });
+    [
+        row(t!("Move up in sidebar"), IconName::ArrowUp, &seat.drive_above),
+        row(t!("Move down in sidebar"), IconName::ArrowDown, &seat.drive_below),
         elsewhere,
     ]
 }
@@ -650,6 +708,7 @@ impl Facts<'_> {
             Some(separator()),
         ];
         more.extend(move_pin_rows(place, &c.seat));
+        more.extend(move_drive_rows(place, &c.seat));
         more.push(Some(separator()));
         more.push(when(reads && !c.data.openers.is_empty(), || {
             open_in_menu(Path::new(&*place.os_text()), &c.data)

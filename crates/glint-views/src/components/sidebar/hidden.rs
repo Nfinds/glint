@@ -57,7 +57,9 @@ fn name_of(part: &SidebarPart, cx: &App) -> SharedString {
         SidebarPart::Gallery => t!("Gallery"),
         SidebarPart::Known(id) => t!(id.name()),
         SidebarPart::RecycleBin => t!("Recycle Bin"),
-        SidebarPart::Section(section) => t!(section.title()),
+        SidebarPart::Section(section) => state::try_settings(cx)
+            .and_then(|s| section.custom_name(&s.sidebar_section_names))
+            .map_or_else(|| t!(section.title()), |name| SharedString::from(name.to_owned())),
         SidebarPart::Plugin(place) => {
             let location = Location::Place(Place::Plugin(*place));
             let named = try_explorer(cx).map(|explorer| explorer.read(cx).tab_name(&location));
@@ -65,7 +67,7 @@ fn name_of(part: &SidebarPart, cx: &App) -> SharedString {
         }
         SidebarPart::Drive(root) => {
             let explorer = try_explorer(cx).map(|explorer| explorer.read(cx));
-            let drive = explorer.and_then(|e| e.drives().iter().find(|drive| drive.path == *root));
+            let drive = explorer.and_then(|e| e.drives().iter().find(|drive| drive.path.eq_ignore_ascii_case(root)));
             // A cloud drive is called by its folder, and a drive that is gone by now by its root.
             let folder = || Path::new(root).file_name().map_or_else(|| root.clone(), into_text);
             drive.map_or_else(folder, drive_name).into()

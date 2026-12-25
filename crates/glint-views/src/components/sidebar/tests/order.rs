@@ -183,11 +183,18 @@ fn alt_shift_and_an_arrow_put_the_row_the_keyboard_is_on_elsewhere(cx: &mut Test
     w.press("alt-shift-up");
     assert_eq!(w.pinned()[..2], [WORK, DOCS]);
     assert_eq!(w.cursor_row(), Some(format!("p:{WORK}")));
-    // A drive stays where it is.
+    // A drive moves within its section with Alt+Shift+Up/Down.
     w.cursor_on("p:C:\\");
-    let before = w.names();
     w.press("alt-shift-down");
-    assert_eq!(w.names(), before);
+    assert_eq!(w.places_in("This PC")[..2], ["Photos (E:)", "Local Disk (C:)"]);
+    assert_eq!(w.cursor_row().as_deref(), Some("p:C:\\"));
+    w.press("alt-shift-up");
+    assert_eq!(w.places_in("This PC")[..2], ["Local Disk (C:)", "Photos (E:)"]);
+    assert_eq!(
+        w.cx.update(|_, cx| state::settings(cx).sidebar_drive_order.clone()),
+        Vec::<String>::new(),
+        "returning to default clears the saved drive order"
+    );
 }
 
 /// The keyboard doesn't land on the labels' title, as there is nothing to fold.
@@ -226,15 +233,23 @@ fn a_pinned_place_is_put_elsewhere_among_those_of_its_section(cx: &mut TestAppCo
     let seat = w.seat_of(&pin(PHOTOS));
     assert_eq!((seat.above, seat.below), (None, place(MUSIC)));
     let seat = w.seat_of("p:C:\\");
-    assert_eq!((seat.above, seat.below), (None, None), "a drive stands where it stands");
+    assert_eq!((seat.above, seat.below), (None, None), "a drive is not a pin");
+    assert_eq!(seat.drive_above, None);
+    assert_eq!(seat.drive_below.as_deref(), Some("E:\\"));
+    assert_eq!(seat.drive_section, Some(SidebarSection::CloudDrives));
 
     w.drag_to(&pin(MUSIC), &pin(PHOTOS));
     assert_eq!(w.pinned(), [DOCS, WORK, MUSIC, PHOTOS]);
-    // Not among those of another section, and a place that nobody pinned isn't dragged at all.
+    // A pin stays in its section; dragging a drive onto another drive reorders them.
     w.drag_to(&pin(WORK), &pin(PHOTOS));
-    w.drag_to("p:C:\\", "p:E:\\");
     assert_eq!(w.pinned(), [DOCS, WORK, MUSIC, PHOTOS]);
     assert_eq!(w.order(), Vec::<String>::new());
+    w.drag_to("p:C:\\", "p:E:\\");
+    assert_eq!(w.places_in("This PC")[..2], ["Photos (E:)", "Local Disk (C:)"]);
+    assert_eq!(
+        w.cx.update(|_, cx| state::settings(cx).sidebar_drive_order.clone()),
+        ["E:\\", "C:\\"]
+    );
 }
 
 /// [#49](https://github.com/shadijhade/glint/issues/49)
@@ -393,4 +408,222 @@ fn a_line_shows_where_a_dragged_title_would_land(cx: &mut TestAppContext) {
     w.frame();
     assert!(!mark(&mut w));
     assert_eq!(w.order(), Vec::<String>::new());
+}
+
+#[gpui_kit::test]
+fn drives_move_between_this_pc_and_cloud_drives_and_auto_clouds_coexist_with_folders(cx: &mut TestAppContext) {
+    let _guard = testing::lock();
+    testing::set_rtl(false);
+    let mut w = full(cx);
+    let proton = format!("{HOME}\\ProtonDrive");
+    w.disk.folder(&proton, vec![]);
+    let disk = |path: &str, label: &str, fs: &str, total: u64, free: u64| Drive {
+        path: path.into(),
+        label: label.into(),
+        kind: DriveKind::Fixed,
+        fs: fs.into(),
+        total,
+        free,
+    };
+    w.disk.set_drives(vec![
+        disk("C:\\", "Local Disk", "NTFS", 1000, 500),
+        disk("D:\\", "TOSHIBA EXT", "NTFS", 2000, 1000),
+        disk("G:\\", "Data", "NTFS", 1000, 400),
+        disk("M:\\", "Medien", "FUSE-rclone", 5000, 4900),
+    ]);
+    w.explorer.update(&mut w.cx, |e, cx| e.refresh_drives(cx).detach());
+    *w.fakes.clouds.lock().unwrap() = vec![CloudDrive {
+        name: "Proton Drive".into(),
+        path: proton.clone().into(),
+    }];
+    w.cx.update(|_, cx| {
+        state::update(cx, |s| {
+            s.clouds.in_sidebar = true;
+            s.sidebar_hidden.push("cloudDrives".into());
+        });
+    });
+    w.settle(|w| {
+        w.explorer
+            .read_with(&w.cx, |e, _| e.drives().iter().any(|d| d.path == "M:\\"))
+            && w.sidebar.read_with(&w.cx, |s, _| !s.clouds.found.is_empty())
+    });
+    w.frame();
+    // Moving a drive into a hidden Cloud drives section shows it again.
+    w.cx.update(|_, cx| {
+        put_drive("G:\\", SidebarSection::CloudDrives, None, &[], cx);
+    });
+    w.frame();
+    assert!(!w.hidden().contains(&"cloudDrives".to_string()));
+    assert_eq!(
+        w.places_in("Cloud drives"),
+        ["Data (G:)", "Medien (M:)", "Proton Drive"]
+    );
+    // Reorder inside Cloud drives via drag & drop.
+    w.drag_to("p:M:\\", "p:G:\\");
+    assert_eq!(
+        w.places_in("Cloud drives"),
+        ["Medien (M:)", "Data (G:)", "Proton Drive"]
+    );
+    // Move G:\ back to This PC via drag & drop (center of the inner row lands just above D:\'s midpoint).
+    w.drag_to("p:G:\\", "p:D:\\");
+    assert_eq!(
+        w.places_in("This PC"),
+        ["Local Disk (C:)", "Data (G:)", "TOSHIBA EXT (D:)", "Recycle Bin"]
+    );
+    assert_eq!(w.places_in("Cloud drives"), ["Medien (M:)", "Proton Drive"]);
+    // Also render in RTL to ensure mirrored layout does not panic.
+    testing::set_rtl(true);
+    w.frame();
+    testing::set_rtl(false);
+}
+
+#[gpui_kit::test]
+fn a_section_heading_can_be_renamed_from_its_menu_and_cleared_via_empty_name_or_reset(cx: &mut TestAppContext) {
+    let _guard = testing::lock();
+    testing::set_rtl(false);
+    let mut w = full(cx);
+    w.cx.update(|_, cx| {
+        state::update(cx, |s| {
+            SidebarSection::ThisPc.set_custom_name(&mut s.sidebar_section_names, "Festplatten", "This PC");
+        });
+    });
+    w.frame();
+    assert!(w.titles().contains(&"Festplatten".to_string()));
+    // Right-click menu offers Rename…
+    let title = w.row_of("h:This PC");
+    w.right_click(("heading", title));
+    w.frame();
+    let menu_items: Vec<String> = w.title_rows().into_iter().map(|(_, name, _)| name).collect();
+    assert!(menu_items.contains(&"Rename…".to_string()), "{menu_items:?}");
+
+    // Clearing with empty name restores the default title.
+    w.cx.update(|_, cx| {
+        state::update(cx, |s| {
+            SidebarSection::ThisPc.set_custom_name(&mut s.sidebar_section_names, "", "This PC");
+        });
+    });
+    w.frame();
+    assert!(w.titles().contains(&"This PC".to_string()));
+    assert_eq!(
+        w.cx.update(|_, cx| state::settings(cx).sidebar_section_names.clone()),
+        BTreeMap::new()
+    );
+}
+
+#[gpui_kit::test]
+fn folded_heading_drop_preserves_drive_order_and_unknown_drive_is_noop(cx: &mut TestAppContext) {
+    let _guard = testing::lock();
+    testing::set_rtl(false);
+    let mut w = full(cx);
+    let proton = format!("{HOME}\\ProtonDrive");
+    w.disk.folder(&proton, vec![]);
+    let disk = |path: &str, label: &str, fs: &str, total: u64, free: u64| Drive {
+        path: path.into(),
+        label: label.into(),
+        kind: DriveKind::Fixed,
+        fs: fs.into(),
+        total,
+        free,
+    };
+    w.disk.set_drives(vec![
+        disk("C:\\", "Local Disk", "NTFS", 1000, 500),
+        disk("D:\\", "TOSHIBA EXT", "NTFS", 2000, 1000),
+        disk("G:\\", "Data", "NTFS", 1000, 400),
+        disk("M:\\", "Medien", "FUSE-rclone", 5000, 4900),
+    ]);
+    w.explorer.update(&mut w.cx, |e, cx| e.refresh_drives(cx).detach());
+    *w.fakes.clouds.lock().unwrap() = vec![CloudDrive {
+        name: "Proton Drive".into(),
+        path: proton.clone().into(),
+    }];
+    w.cx.update(|_, cx| {
+        state::update(cx, |s| {
+            s.clouds.in_sidebar = true;
+            s.sidebar_drive_order = vec![
+                "C:\\".into(),
+                "G:\\".into(),
+                "D:\\".into(),
+                proton.clone(),
+                "M:\\".into(),
+            ];
+            s.sidebar_folded.push("Cloud drives".into());
+        });
+    });
+    w.settle(|w| {
+        w.explorer
+            .read_with(&w.cx, |e, _| e.drives().iter().any(|d| d.path == "M:\\"))
+            && w.sidebar.read_with(&w.cx, |s, _| !s.clouds.found.is_empty())
+    });
+    w.frame();
+    // Dropping G:\ onto the folded Cloud drives heading appends it after M:\ instead of deleting its slot.
+    w.drag_to("p:G:\\", "h:Cloud drives");
+    let order = w.cx.update(|_, cx| state::settings(cx).sidebar_drive_order.clone());
+    assert_eq!(order, ["C:\\", "D:\\", proton.as_str(), "M:\\", "G:\\"]);
+    // Moving an unknown drive path is a no-op.
+    w.cx.update(|_, cx| {
+        put_drive("Z:\\", SidebarSection::CloudDrives, None, &[], cx);
+    });
+    let sections = w.cx.update(|_, cx| state::settings(cx).sidebar_drive_sections.clone());
+    assert!(!sections.contains_key("Z:\\"));
+    assert_eq!(
+        w.cx.update(|_, cx| state::settings(cx).sidebar_drive_order.clone()),
+        order
+    );
+}
+
+#[gpui_kit::test]
+fn edit_mode_reordering_drives_with_a_hidden_drive_clears_back_to_default(cx: &mut TestAppContext) {
+    let _guard = testing::lock();
+    testing::set_rtl(false);
+    let mut w = full(cx);
+    let disk = |path: &str, label: &str, total: u64, free: u64| Drive {
+        path: path.into(),
+        label: label.into(),
+        kind: DriveKind::Fixed,
+        fs: "NTFS".into(),
+        total,
+        free,
+    };
+    w.disk.set_drives(vec![
+        disk("C:\\", "Local Disk", 1000, 500),
+        disk("D:\\", "TOSHIBA EXT", 2000, 1000),
+        disk("G:\\", "Data", 1000, 400),
+    ]);
+    w.explorer.update(&mut w.cx, |e, cx| e.refresh_drives(cx).detach());
+    w.settle(|w| {
+        w.explorer
+            .read_with(&w.cx, |e, _| e.drives().iter().any(|d| d.path == "G:\\"))
+    });
+    w.cx.update(|_, cx| {
+        state::update(cx, |s| {
+            s.sidebar_hidden.push("d:\\".into());
+            s.sidebar_drive_order = vec!["C:\\".into(), "G:\\".into(), "D:\\".into()];
+        });
+    });
+    w.sidebar.update(&mut w.cx, |s, cx| s.set_editing(true, cx));
+    w.frame();
+    // Move G:\ down past hidden D:\ using Alt+Shift+Down while editing; saved order should clear to default.
+    w.cursor_on("p:G:\\");
+    w.press("alt-shift-down");
+    let order = w.cx.update(|_, cx| state::settings(cx).sidebar_drive_order.clone());
+    assert_eq!(order, Vec::<String>::new());
+}
+
+#[gpui_kit::test]
+fn long_and_rtl_custom_section_headings_render_cleanly(cx: &mut TestAppContext) {
+    let _guard = testing::lock();
+    let long_name = "S".repeat(60);
+    let mut w = full(cx);
+    w.cx.update(|_, cx| {
+        state::update(cx, |s| {
+            SidebarSection::ThisPc.set_custom_name(&mut s.sidebar_section_names, &long_name, "This PC");
+            SidebarSection::Searches.set_custom_name(&mut s.sidebar_section_names, "مجلدات البحث الطويلة", "Searches");
+        });
+    });
+    testing::set_rtl(false);
+    w.frame();
+    testing::set_rtl(true);
+    w.frame();
+    testing::set_rtl(false);
+    assert!(w.titles().contains(&long_name));
 }

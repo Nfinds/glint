@@ -180,7 +180,7 @@ impl MenuHost {
         match what {
             Awaited::Items(chosen) => self.open_items(pane, chosen, at, window, cx),
             Awaited::Folder(folder) => self.show_background(pane, at, folder, window, cx),
-            Awaited::Place(folder, seat) => self.show_place(pane, &folder, seat, at, window, cx),
+            Awaited::Place(folder, seat) => self.show_place(pane, &folder, *seat, at, window, cx),
         }
     }
 
@@ -395,7 +395,14 @@ impl MenuHost {
         cx: &mut Context<Self>,
     ) {
         let pane = try_explorer(cx).map_or(0, |e| e.read(cx).active_pane());
-        self.open_once_known(pane, Awaited::Place(folder.clone(), seat), at, None, window, cx);
+        self.open_once_known(
+            pane,
+            Awaited::Place(folder.clone(), Box::new(seat)),
+            at,
+            None,
+            window,
+            cx,
+        );
     }
 
     /// Shows the menu of `folder`, which isn't the one that `pane` shows, at `at`.

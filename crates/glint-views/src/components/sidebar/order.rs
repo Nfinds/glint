@@ -15,13 +15,14 @@
 //!
 //! Dropped on the panes, a place or a folder of the tree is tiled there instead ([`DraggedPlace`]).
 
-use super::rows::{Line, Row};
-use super::{Sidebar, pins, row_name};
+use super::rows::{Glyph, Line, Row, default_section_of_drive, section_of_drive};
+use super::{Sidebar, hidden, pins, row_name};
 use crate::components::slim;
+use crate::explorer::try_explorer;
 use crate::kit::prelude::*;
 use crate::{state, theme};
 use glint_model::location::Location;
-use glint_model::sidebar::SidebarSection;
+use glint_model::sidebar::{SidebarPart, SidebarSection, place_drive_before, reorder_drive, set_drive_section};
 use glint_model::store::PinKind;
 use std::ops::Range;
 use theme::Tokens;
@@ -34,6 +35,12 @@ pub(super) enum Movable {
     Pin(Location),
     /// A pinned file: the same, among the files.
     File(Location),
+    /// A drive or cloud folder: among the others of its section, or for drive letters between `ThisPc` and
+    /// `CloudDrives`.
+    Drive {
+        path: String,
+        other_section: Option<SidebarSection>,
+    },
 }
 
 impl Movable {
@@ -43,6 +50,12 @@ impl Movable {
             Row::Heading { section, .. } => Some(Self::Section(*section)),
             Row::Place(place) if place.is_file() => Some(Self::File(place.location.clone())),
             Row::Place(place) if place.is_pin() => Some(Self::Pin(place.location.clone())),
+            Row::Place(place) if place.added.is_none() && matches!(place.glyph, Glyph::Drive(_) | Glyph::Cloud) => {
+                Some(Self::Drive {
+                    path: place.location.text().into_owned(),
+                    other_section: place.other_section,
+                })
+            }
             _ => None,
         }
     }
@@ -50,7 +63,7 @@ impl Movable {
     /// The pinned place, and which kind of one, where it is one.
     fn pin(&self) -> Option<(&Location, PinKind)> {
         match self {
-            Self::Section(_) => None,
+            Self::Section(_) | Self::Drive { .. } => None,
             Self::Pin(place) => Some((place, PinKind::Folder)),
             Self::File(place) => Some((place, PinKind::File)),
         }
@@ -70,9 +83,56 @@ impl Movable {
             (Self::Pin(pin), Self::Pin(target)) | (Self::File(pin), Self::File(target)) => {
                 pins::move_to(pin, target, window, cx);
             }
-            (Self::Section(_) | Self::Pin(_) | Self::File(_), _) => {}
+            _ => {}
         }
     }
+}
+
+/// Moves a drive or cloud folder to `target`'s position inside `siblings`. Clears saved order when it matches
+/// `defaults`.
+pub fn move_drive(path: &str, target: &str, siblings: &[String], defaults: &[String], cx: &mut App) {
+    state::update(cx, |s| {
+        reorder_drive(path, target, siblings, defaults, &mut s.sidebar_drive_order);
+    });
+}
+
+/// Moves a drive letter between `ThisPc` and `CloudDrives`, placing it before `before` (or at the end of `target_keys`
+/// when `None`), and ensures the destination section is visible.
+pub fn put_drive(path: &str, section: SidebarSection, before: Option<&str>, target_keys: &[String], cx: &mut App) {
+    let Some(default_section) = try_explorer(cx).and_then(|e| {
+        e.read(cx)
+            .drives()
+            .iter()
+            .find(|d| d.path.eq_ignore_ascii_case(path))
+            .map(default_section_of_drive)
+    }) else {
+        return;
+    };
+    let fallback_keys = if target_keys.is_empty() {
+        let s = state::settings(cx);
+        try_explorer(cx).map(|e| {
+            let items: Vec<String> = e
+                .read(cx)
+                .drives()
+                .iter()
+                .filter(|d| {
+                    !d.path.eq_ignore_ascii_case(path)
+                        && section_of_drive(d, &s.sidebar_drive_sections) == section
+                        && !s.sidebar_hidden.iter().any(|code| code.eq_ignore_ascii_case(&d.path))
+                })
+                .map(|d| d.path.clone())
+                .collect();
+            glint_model::sidebar::order_drives(items, String::as_str, &s.sidebar_drive_order)
+        })
+    } else {
+        None
+    };
+    let targets = fallback_keys.as_deref().unwrap_or(target_keys);
+    state::update(cx, |s| {
+        set_drive_section(path, default_section, section, &mut s.sidebar_drive_sections);
+        place_drive_before(path, before, targets, &mut s.sidebar_drive_order);
+    });
+    hidden::show_section(section, cx);
 }
 
 /// A row of the sidebar being dragged (GPUI's drag payload): a title, a pinned place or any other folder. The sidebar
@@ -169,15 +229,15 @@ impl Sidebar {
     }
 
     /// What stands above and below what row `ix` stands for and could make room for it: the sections there, or the
-    /// pinned places of its kind in its section.
+    /// pinned places or drives of its kind in its section.
     pub(super) fn beside(&self, ix: usize) -> (Option<Movable>, Option<Movable>) {
         let Some(what) = self.rows.get(ix).and_then(Movable::of) else {
             return (None, None);
         };
         let nearest = |rows: &mut dyn Iterator<Item = &Row>| {
             rows.filter_map(Movable::of)
-                // A pinned place stays in its section: none is looked for past a title.
-                .find(|other| matches!(other, Movable::Section(_)) || what.pin().is_some())
+                // A pinned place or drive stays in its section: none is looked for past a title.
+                .find(|other| matches!(other, Movable::Section(_)) || !matches!(what, Movable::Section(_)))
                 .filter(|other| other.is_like(&what))
         };
         let (above, below) = (&self.rows[..ix], &self.rows[ix + 1..]);
@@ -185,7 +245,7 @@ impl Sidebar {
     }
 
     /// The title of the section that row `ix` is in, which may be itself, and that section.
-    fn title_of(&self, ix: usize) -> Option<(usize, SidebarSection)> {
+    pub(super) fn title_of(&self, ix: usize) -> Option<(usize, SidebarSection)> {
         let mut upward = self.rows.get(..=ix)?.iter().enumerate().rev();
         upward.find_map(|(at, row)| match row.plain() {
             Row::Heading { section, .. } => Some((at, *section)),
@@ -200,6 +260,59 @@ impl Sidebar {
             there.is_some_and(|there| there.is_like(what))
         };
         self.rows_with(title).filter(alike).collect()
+    }
+
+    /// The drives and cloud folders of the section with the title `title`, by their rows.
+    pub(super) fn drives_under(&self, title: usize) -> Vec<usize> {
+        self.rows_with(title)
+            .filter(|&ix| matches!(self.rows.get(ix).and_then(Movable::of), Some(Movable::Drive { .. })))
+            .collect()
+    }
+
+    /// The drive and cloud-folder keys of the section with the title `title`, in their current order.
+    pub(super) fn drive_keys_under(&self, title: usize) -> Vec<String> {
+        self.drives_under(title)
+            .into_iter()
+            .filter_map(|ix| match self.rows.get(ix).and_then(Movable::of) {
+                Some(Movable::Drive { path, .. }) => Some(path),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The drives and cloud folders of `section` in their default order (without `sidebar_drive_order`).
+    pub(super) fn default_drive_keys_in(&self, section: SidebarSection, include_hidden: bool, cx: &App) -> Vec<String> {
+        let s = state::settings(cx);
+        let e = self.explorer.read(cx);
+        let mut keys: Vec<String> = e
+            .drives()
+            .iter()
+            .filter(|d| {
+                section_of_drive(d, &s.sidebar_drive_sections) == section
+                    && (include_hidden || !s.sidebar_hidden.iter().any(|code| code.eq_ignore_ascii_case(&d.path)))
+            })
+            .map(|d| d.path.clone())
+            .collect();
+        if section == SidebarSection::CloudDrives && s.clouds.in_sidebar {
+            for cloud in &self.clouds.found {
+                let place = Location::from_path(&cloud.path);
+                let text = place.text().into_owned();
+                if !include_hidden && SidebarPart::Drive(text.clone()).is_hidden(&s.sidebar_hidden) {
+                    continue;
+                }
+                if e.drives().iter().any(|d| Location::parse(&d.path).same(&place)) {
+                    continue;
+                }
+                keys.push(text);
+            }
+        }
+        keys
+    }
+
+    /// The drives and cloud folders of `section` in their saved display order (`sidebar_drive_order`).
+    pub(super) fn ordered_drive_keys_in(&self, section: SidebarSection, include_hidden: bool, cx: &App) -> Vec<String> {
+        let defaults = self.default_drive_keys_in(section, include_hidden, cx);
+        glint_model::sidebar::order_drives(defaults, String::as_str, &state::settings(cx).sidebar_drive_order)
     }
 
     /// The row at `at`, a point of the window, and whether that is on its second half: the lower one, or a tile's
@@ -236,7 +349,11 @@ impl Sidebar {
     /// Where `dragged` would land with the pointer at `at`. None where it can't, or is already.
     fn landing(&self, dragged: &Movable, at: Point<Pixels>) -> Option<Landing> {
         let (under, second_half) = self.row_at(at)?;
-        let is_it = |row: &Row| Movable::of(row).as_ref() == Some(dragged);
+        let is_it = |row: &Row| match (Movable::of(row), dragged) {
+            (Some(Movable::Drive { path: a, .. }), Movable::Drive { path: b, .. }) => a.eq_ignore_ascii_case(b),
+            (Some(other), _) => other == *dragged,
+            (None, _) => false,
+        };
         let from = self.rows.iter().position(is_it)?;
         let alike: Vec<usize> = if dragged.pin().is_some() {
             let (title, section) = self.title_of(under)?;
@@ -245,6 +362,13 @@ impl Sidebar {
                 return self.landing_in(section, dragged, (under, second_half));
             }
             pins
+        } else if let Movable::Drive { other_section, .. } = dragged {
+            let (title, section) = self.title_of(under)?;
+            let drives = self.drives_under(title);
+            if !drives.contains(&from) {
+                return self.landing_drive_in(section, *other_section, (under, second_half));
+            }
+            drives
         } else {
             (0..self.rows.len()).filter(|&ix| self.rows[ix].is_title()).collect()
         };
@@ -253,6 +377,32 @@ impl Sidebar {
             row,
             after: from < row,
             into: None,
+        })
+    }
+
+    /// Where a drive letter would land in `other_section` (`ThisPc` <-> `CloudDrives`).
+    fn landing_drive_in(
+        &self,
+        section: SidebarSection,
+        other_section: Option<SidebarSection>,
+        (under, second_half): (usize, bool),
+    ) -> Option<Landing> {
+        if other_section != Some(section) {
+            return None;
+        }
+        let (title, _) = self.title_of(under)?;
+        let drives = self.drives_under(title);
+        let (row, after) = match drives.iter().find(|&&ix| self.rows_with(ix).contains(&under)) {
+            Some(&ix) => (ix, second_half || ix != under),
+            None => (
+                drives.last().copied().unwrap_or_else(|| self.rows_with(title).end - 1),
+                true,
+            ),
+        };
+        Some(Landing {
+            row,
+            after,
+            into: Some(section),
         })
     }
 
@@ -312,16 +462,46 @@ impl Sidebar {
         };
         // What the pointer is over moves from under it, and its tooltip was on the way.
         window.dismiss_tooltips();
-        match (what.pin(), landing.into) {
-            (Some((pin, kind)), Some(section)) => {
-                // The next one there makes room for it.
+        if let (Some((pin, kind)), Some(section)) = (what.pin(), landing.into) {
+            // The next one there makes room for it.
+            let from = landing.row + usize::from(landing.after);
+            let next = self.rows.iter().skip(from).take_while(|row| !row.is_title());
+            let next = next.filter_map(Movable::of).find(|next| next.is_like(what));
+            let before = next.as_ref().and_then(Movable::pin).map(|(next, _)| next);
+            pins::put_in(pin, kind, section, before, window, cx);
+            return;
+        }
+        match (what, landing.into) {
+            (Movable::Drive { path, .. }, Some(section)) => {
                 let from = landing.row + usize::from(landing.after);
-                let next = self.rows.iter().skip(from).take_while(|row| !row.is_title());
-                let next = next.filter_map(Movable::of).find(|next| next.is_like(what));
-                let before = next.as_ref().and_then(Movable::pin).map(|(next, _)| next);
-                pins::put_in(pin, kind, section, before, window, cx);
+                let next = self
+                    .rows
+                    .iter()
+                    .skip(from)
+                    .take_while(|row| !row.is_title())
+                    .filter_map(Movable::of)
+                    .find_map(|next| match next {
+                        Movable::Drive { path, .. } => Some(path),
+                        Movable::Section(_) | Movable::Pin(_) | Movable::File(_) => None,
+                    });
+                let target_keys = self
+                    .title_of(landing.row)
+                    .map(|(title, _)| self.drive_keys_under(title))
+                    .filter(|keys| !keys.is_empty())
+                    .unwrap_or_else(|| self.ordered_drive_keys_in(section, self.editing, cx));
+                put_drive(path, section, next.as_deref(), &target_keys, cx);
             }
-            _ => {
+            (Movable::Drive { path, .. }, None) => {
+                if let (Some(Movable::Drive { path: to, .. }), Some((title, section))) = (
+                    self.rows.get(landing.row).and_then(Movable::of),
+                    self.title_of(landing.row),
+                ) {
+                    let siblings = self.drive_keys_under(title);
+                    let defaults = self.default_drive_keys_in(section, self.editing, cx);
+                    move_drive(path, &to, &siblings, &defaults, cx);
+                }
+            }
+            (what, _) => {
                 if let Some(target) = self.rows.get(landing.row).and_then(Movable::of) {
                     what.take_place_of(&target, window, cx);
                 }
@@ -342,7 +522,16 @@ impl Sidebar {
         ) else {
             return false;
         };
-        what.take_place_of(&target, window, cx);
+        match (&what, &target) {
+            (Movable::Drive { path, .. }, Movable::Drive { path: to, .. }) => {
+                if let Some((title, section)) = self.title_of(ix) {
+                    let siblings = self.drive_keys_under(title);
+                    let defaults = self.default_drive_keys_in(section, self.editing, cx);
+                    move_drive(path, to, &siblings, &defaults, cx);
+                }
+            }
+            _ => what.take_place_of(&target, window, cx),
+        }
         self.refresh(cx);
         self.set_cursor(self.cursor, cx);
         true

@@ -938,12 +938,12 @@ pub const SEARCH: &[Entry] = &[
     entry(
         Page::Files,
         glint_model::english!("Cloud drives in the sidebar"),
-        "icloud google drive onedrive dropbox cloud places navigation pane",
+        "icloud google drive onedrive dropbox proton rclone cloud places navigation pane",
     ),
     entry(
         Page::Files,
         glint_model::english!("What the sidebar shows"),
-        "hide show remove order reorder move edit customize sections quick access places recent gallery home desktop documents downloads pictures music videos drives network linux wsl recycle bin labels tags searches navigation pane",
+        "hide show remove order reorder move edit customize sections quick access places recent gallery home desktop documents downloads pictures music videos drives cloud drives reorder drives rename sections network linux wsl recycle bin labels tags searches navigation pane",
     ),
     entry(
         Page::Files,

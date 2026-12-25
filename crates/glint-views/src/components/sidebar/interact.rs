@@ -39,6 +39,8 @@ enum TagAction {
 enum SidebarChoice {
     /// Puts the first where the second stands: the section, up or down.
     Move(Movable, Movable),
+    /// Gives the section a custom title in the sidebar.
+    Rename(SidebarSection),
     Hide(SidebarPart),
     /// Edits the sidebar.
     Edit,
@@ -207,16 +209,52 @@ impl Sidebar {
                 if let Some(path) = place.target().cloned() {
                     let pin = |beside| match beside {
                         Some(Movable::Pin(place)) => Some(place),
-                        Some(Movable::Section(_) | Movable::File(_)) | None => None,
+                        Some(Movable::Section(_) | Movable::File(_) | Movable::Drive { .. }) | None => None,
+                    };
+                    let drive = |beside| match beside {
+                        Some(Movable::Drive { path, .. }) => Some(path),
+                        Some(Movable::Section(_) | Movable::Pin(_) | Movable::File(_)) | None => None,
                     };
                     let (above, below) = self.beside(ix);
                     let part = place.part();
+                    let (drive_above, drive_below, drive_siblings, drive_defaults, drive_section, drive_targets) =
+                        match Movable::of(place) {
+                            Some(Movable::Drive { other_section, .. }) => {
+                                let (siblings, defaults) = self
+                                    .title_of(ix)
+                                    .map(|(title, section)| {
+                                        (
+                                            self.drive_keys_under(title),
+                                            self.default_drive_keys_in(section, self.editing, cx),
+                                        )
+                                    })
+                                    .unwrap_or_default();
+                                let targets = other_section
+                                    .map(|section| self.ordered_drive_keys_in(section, self.editing, cx))
+                                    .unwrap_or_default();
+                                (
+                                    drive(above.clone()),
+                                    drive(below.clone()),
+                                    siblings,
+                                    defaults,
+                                    other_section,
+                                    targets,
+                                )
+                            }
+                            _ => (None, None, Vec::new(), Vec::new(), None, Vec::new()),
+                        };
                     let seat = SidebarSeat {
                         // What is there by itself stays there, also when it is pinned as well.
                         elsewhere: pins::elsewhere(&path, cx).filter(|_| part.is_none()),
                         part,
                         above: pin(above),
                         below: pin(below),
+                        drive_above,
+                        drive_below,
+                        drive_siblings,
+                        drive_defaults,
+                        drive_section,
+                        drive_targets,
                     };
                     cx.emit(SidebarRequest::ContextMenu { path, seat, position });
                 }
@@ -251,6 +289,12 @@ impl Sidebar {
         let mut nodes: Vec<Node> = [
             put(t!("Move up"), IconName::ArrowUp, above),
             put(t!("Move down"), IconName::ArrowDown, below),
+            match section {
+                Movable::Section(s) => {
+                    Some(Entry::pick(t!("Rename…"), IconName::PenLine, SidebarChoice::Rename(s)).node())
+                }
+                Movable::Pin(_) | Movable::File(_) | Movable::Drive { .. } => None,
+            },
             hide,
         ]
         .into_iter()
@@ -316,6 +360,7 @@ impl Sidebar {
             this.menu_closed(menu, window, cx);
             match chose {
                 Some(SidebarChoice::Move(section, target)) => section.take_place_of(&target, window, cx),
+                Some(SidebarChoice::Rename(section)) => pins::ask_section_name(window, cx, section),
                 Some(SidebarChoice::Hide(part)) => hidden::hide(part, window, cx),
                 Some(SidebarChoice::Edit) => this.edit(window, cx),
                 Some(SidebarChoice::MovePreview) => window.dispatch_action(actions::MovePreview.boxed_clone(), cx),
