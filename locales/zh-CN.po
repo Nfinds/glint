@@ -2215,6 +2215,7 @@ msgstr "RAM 磁盘"
 
 #: crates/glint-explorer/src/explorer/types.rs
 #: crates/glint-model/src/sidebar.rs
+#: crates/glint-views/src/components/this_pc/mod.rs
 #: crates/glint-views/src/components/this_pc/tiles.rs
 msgid "Linux"
 msgstr "Linux"
@@ -3599,6 +3600,12 @@ msgid "Pinned"
 msgstr "固定"
 
 #: crates/glint-model/src/sidebar.rs
+#: crates/glint-views/src/components/this_pc/mod.rs
+msgid "Cloud drives"
+msgstr ""
+
+#: crates/glint-model/src/sidebar.rs
+#: crates/glint-views/src/components/this_pc/mod.rs
 msgid "Network"
 msgstr "网络"
 
@@ -3932,6 +3939,22 @@ msgstr "来自两角"
 #: crates/glint-model/src/style.rs
 msgid "All over"
 msgstr "铺满"
+
+#: crates/glint-model/src/style.rs
+msgid "Still"
+msgstr ""
+
+#: crates/glint-model/src/style.rs
+msgid "Orbit"
+msgstr ""
+
+#: crates/glint-model/src/style.rs
+msgid "Cycle colors"
+msgstr ""
+
+#: crates/glint-model/src/style.rs
+msgid "Orbit and cycle"
+msgstr ""
 
 #: crates/glint-model/src/style.rs
 #: crates/glint-views/src/components/settings/general.rs
@@ -4612,6 +4635,10 @@ msgid "Updates are off in a debug build"
 msgstr "调试构建中关闭了更新"
 
 #: crates/glint-ui/src/about.rs
+msgid "Updates are disabled in this fork build"
+msgstr ""
+
+#: crates/glint-ui/src/about.rs
 msgid "Couldn't install: {reason}"
 msgstr "无法安装：{reason}"
 
@@ -5287,6 +5314,14 @@ msgstr "调整侧边栏大小"
 #: crates/glint-ui/src/workspace/chrome.rs
 msgid "Glint: settings and more"
 msgstr "Glint：设置及更多"
+
+#: crates/glint-ui/src/workspace/chrome.rs
+msgid "Refresh all"
+msgstr ""
+
+#: crates/glint-ui/src/workspace/chrome.rs
+msgid "Refresh drives, cloud folders, search index and current folder"
+msgstr ""
 
 #. the kinds of file that Import lists: looks of Glint's window and other programs' color themes.
 #: crates/glint-ui/src/workspace/chrome.rs
@@ -8490,6 +8525,14 @@ msgstr "在侧边栏中上移"
 #: crates/glint-views/src/components/sidebar/files.rs
 msgid "Move down in sidebar"
 msgstr "在侧边栏中下移"
+
+#: crates/glint-views/src/components/menus/folder.rs
+msgid "Move to Cloud drives"
+msgstr ""
+
+#: crates/glint-views/src/components/menus/folder.rs
+msgid "Move to This PC"
+msgstr ""
 
 #: crates/glint-views/src/components/menus/folder.rs
 #: crates/glint-views/src/components/sidebar/interact.rs
@@ -12017,9 +12060,14 @@ msgid "Cloud drives in the sidebar"
 msgstr "侧边栏中的云盘"
 
 #: crates/glint-views/src/components/settings/files.rs
+#, fuzzy
+#| msgid ""
+#| "The folders of iCloud Drive, Google Drive and others on this PC, under "
+#| "This PC. A mirrored Google Drive is found only in your user folder"
 msgid ""
-"The folders of iCloud Drive, Google Drive and others on this PC, under This "
-"PC. A mirrored Google Drive is found only in your user folder"
+"The folders of iCloud Drive, Google Drive, Proton Drive and others on this "
+"PC, in the Cloud drives section. A mirrored Google Drive is found only in "
+"your user folder"
 msgstr ""
 "iCloud 云盘、Google Drive 等在此电脑上的文件夹，显示在“此电脑”下。镜像的 Google Drive 只在你的用户文件夹中查找"
 
@@ -14325,6 +14373,10 @@ msgid "{name} is hidden from the sidebar"
 msgstr "{name} 已从侧边栏中隐藏"
 
 #: crates/glint-views/src/components/sidebar/interact.rs
+msgid "Rename…"
+msgstr ""
+
+#: crates/glint-views/src/components/sidebar/interact.rs
 #: crates/glint-views/src/components/sidebar/mod.rs
 msgid "Places"
 msgstr "位置"
@@ -15095,6 +15147,14 @@ msgstr "窗口后的光线"
 #: crates/glint-views/src/components/style/knobs.rs
 msgid "Pictures, Music and other folders each have a color"
 msgstr "图片、音乐等文件夹各有各的颜色"
+
+#: crates/glint-views/src/components/style/knobs.rs
+msgid "Motion of the light"
+msgstr ""
+
+#: crates/glint-views/src/components/style/knobs.rs
+msgid "Orbits or cycles the accent colors while Glint is in front"
+msgstr ""
 
 #: crates/glint-views/src/components/style/knobs.rs
 msgid "At nothing the window is one even color"
@@ -21052,6 +21112,12 @@ msgstr "允许…"
 #: crates/glint-views/src/plugins/showing.rs
 msgid "The plugin “{name}” needs {engine}, which runs its code."
 msgstr "插件“{name}”需要 {engine} 来运行代码。"
+
+#~ msgid ""
+#~ "The folders of iCloud Drive, Google Drive and others on this PC, under "
+#~ "This PC. A mirrored Google Drive is found only in your user folder"
+#~ msgstr ""
+#~ "iCloud 云盘、Google Drive 等在此电脑上的文件夹，显示在“此电脑”下。镜像的 Google Drive 只在你的用户文件夹中查找"
 
 #~ msgid ""
 #~ "Glint can't use its {file} as it is now. Settings → Right-click menu says "

@@ -2455,6 +2455,7 @@ msgstr "RAM-диск"
 
 #: crates/glint-explorer/src/explorer/types.rs
 #: crates/glint-model/src/sidebar.rs
+#: crates/glint-views/src/components/this_pc/mod.rs
 #: crates/glint-views/src/components/this_pc/tiles.rs
 msgid "Linux"
 msgstr "Linux"
@@ -3858,6 +3859,12 @@ msgid "Pinned"
 msgstr "Закреплённое"
 
 #: crates/glint-model/src/sidebar.rs
+#: crates/glint-views/src/components/this_pc/mod.rs
+msgid "Cloud drives"
+msgstr ""
+
+#: crates/glint-model/src/sidebar.rs
+#: crates/glint-views/src/components/this_pc/mod.rs
 msgid "Network"
 msgstr "Сеть"
 
@@ -4191,6 +4198,22 @@ msgstr "Из двух углов"
 #: crates/glint-model/src/style.rs
 msgid "All over"
 msgstr "Повсюду"
+
+#: crates/glint-model/src/style.rs
+msgid "Still"
+msgstr ""
+
+#: crates/glint-model/src/style.rs
+msgid "Orbit"
+msgstr ""
+
+#: crates/glint-model/src/style.rs
+msgid "Cycle colors"
+msgstr ""
+
+#: crates/glint-model/src/style.rs
+msgid "Orbit and cycle"
+msgstr ""
 
 #: crates/glint-model/src/style.rs
 #: crates/glint-views/src/components/settings/general.rs
@@ -4881,6 +4904,10 @@ msgstr "Microsoft Store поддерживает Glint в актуальном �
 #: crates/glint-ui/src/about.rs
 msgid "Updates are off in a debug build"
 msgstr "Обновления отключены в отладочной сборке"
+
+#: crates/glint-ui/src/about.rs
+msgid "Updates are disabled in this fork build"
+msgstr ""
 
 #: crates/glint-ui/src/about.rs
 msgid "Couldn't install: {reason}"
@@ -5617,6 +5644,14 @@ msgstr "Изменить размер боковой панели"
 #: crates/glint-ui/src/workspace/chrome.rs
 msgid "Glint: settings and more"
 msgstr "Glint: настройки и другое"
+
+#: crates/glint-ui/src/workspace/chrome.rs
+msgid "Refresh all"
+msgstr ""
+
+#: crates/glint-ui/src/workspace/chrome.rs
+msgid "Refresh drives, cloud folders, search index and current folder"
+msgstr ""
 
 #. the kinds of file that Import lists: looks of Glint's window and other programs' color themes.
 #: crates/glint-ui/src/workspace/chrome.rs
@@ -9082,6 +9117,14 @@ msgstr "Переместить вверх на боковой панели"
 #: crates/glint-views/src/components/sidebar/files.rs
 msgid "Move down in sidebar"
 msgstr "Переместить вниз на боковой панели"
+
+#: crates/glint-views/src/components/menus/folder.rs
+msgid "Move to Cloud drives"
+msgstr ""
+
+#: crates/glint-views/src/components/menus/folder.rs
+msgid "Move to This PC"
+msgstr ""
 
 #: crates/glint-views/src/components/menus/folder.rs
 #: crates/glint-views/src/components/sidebar/interact.rs
@@ -12981,9 +13024,14 @@ msgid "Cloud drives in the sidebar"
 msgstr "Облачные диски на боковой панели"
 
 #: crates/glint-views/src/components/settings/files.rs
+#, fuzzy
+#| msgid ""
+#| "The folders of iCloud Drive, Google Drive and others on this PC, under "
+#| "This PC. A mirrored Google Drive is found only in your user folder"
 msgid ""
-"The folders of iCloud Drive, Google Drive and others on this PC, under This "
-"PC. A mirrored Google Drive is found only in your user folder"
+"The folders of iCloud Drive, Google Drive, Proton Drive and others on this "
+"PC, in the Cloud drives section. A mirrored Google Drive is found only in "
+"your user folder"
 msgstr ""
 "Папки iCloud Drive, Google Drive и других на этом компьютере, в разделе "
 "«Этот компьютер». Зеркальный Google Drive ищется только в вашей папке "
@@ -15526,6 +15574,10 @@ msgid "{name} is hidden from the sidebar"
 msgstr "Скрыто с боковой панели: {name}"
 
 #: crates/glint-views/src/components/sidebar/interact.rs
+msgid "Rename…"
+msgstr ""
+
+#: crates/glint-views/src/components/sidebar/interact.rs
 #: crates/glint-views/src/components/sidebar/mod.rs
 msgid "Places"
 msgstr "Места"
@@ -16397,6 +16449,14 @@ msgstr "Свет за окном"
 #: crates/glint-views/src/components/style/knobs.rs
 msgid "Pictures, Music and other folders each have a color"
 msgstr "У папок «Изображения», «Музыка» и других свой цвет"
+
+#: crates/glint-views/src/components/style/knobs.rs
+msgid "Motion of the light"
+msgstr ""
+
+#: crates/glint-views/src/components/style/knobs.rs
+msgid "Orbits or cycles the accent colors while Glint is in front"
+msgstr ""
 
 #: crates/glint-views/src/components/style/knobs.rs
 msgid "At nothing the window is one even color"
@@ -23611,6 +23671,14 @@ msgstr "Разрешить…"
 #: crates/glint-views/src/plugins/showing.rs
 msgid "The plugin “{name}” needs {engine}, which runs its code."
 msgstr "Плагину «{name}» нужен {engine}: он выполняет его код."
+
+#~ msgid ""
+#~ "The folders of iCloud Drive, Google Drive and others on this PC, under "
+#~ "This PC. A mirrored Google Drive is found only in your user folder"
+#~ msgstr ""
+#~ "Папки iCloud Drive, Google Drive и других на этом компьютере, в разделе "
+#~ "«Этот компьютер». Зеркальный Google Drive ищется только в вашей папке "
+#~ "пользователя"
 
 #~ msgid ""
 #~ "Glint can't use its {file} as it is now. Settings → Right-click menu says "

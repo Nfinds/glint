@@ -2210,6 +2210,7 @@ msgstr ""
 
 #: crates/glint-explorer/src/explorer/types.rs
 #: crates/glint-model/src/sidebar.rs
+#: crates/glint-views/src/components/this_pc/mod.rs
 #: crates/glint-views/src/components/this_pc/tiles.rs
 msgid "Linux"
 msgstr ""
@@ -3594,6 +3595,12 @@ msgid "Pinned"
 msgstr ""
 
 #: crates/glint-model/src/sidebar.rs
+#: crates/glint-views/src/components/this_pc/mod.rs
+msgid "Cloud drives"
+msgstr ""
+
+#: crates/glint-model/src/sidebar.rs
+#: crates/glint-views/src/components/this_pc/mod.rs
 msgid "Network"
 msgstr ""
 
@@ -3926,6 +3933,22 @@ msgstr ""
 
 #: crates/glint-model/src/style.rs
 msgid "All over"
+msgstr ""
+
+#: crates/glint-model/src/style.rs
+msgid "Still"
+msgstr ""
+
+#: crates/glint-model/src/style.rs
+msgid "Orbit"
+msgstr ""
+
+#: crates/glint-model/src/style.rs
+msgid "Cycle colors"
+msgstr ""
+
+#: crates/glint-model/src/style.rs
+msgid "Orbit and cycle"
 msgstr ""
 
 #: crates/glint-model/src/style.rs
@@ -4607,6 +4630,10 @@ msgid "Updates are off in a debug build"
 msgstr ""
 
 #: crates/glint-ui/src/about.rs
+msgid "Updates are disabled in this fork build"
+msgstr ""
+
+#: crates/glint-ui/src/about.rs
 msgid "Couldn't install: {reason}"
 msgstr ""
 
@@ -5279,6 +5306,14 @@ msgstr ""
 
 #: crates/glint-ui/src/workspace/chrome.rs
 msgid "Glint: settings and more"
+msgstr ""
+
+#: crates/glint-ui/src/workspace/chrome.rs
+msgid "Refresh all"
+msgstr ""
+
+#: crates/glint-ui/src/workspace/chrome.rs
+msgid "Refresh drives, cloud folders, search index and current folder"
 msgstr ""
 
 #. the kinds of file that Import lists: looks of Glint's window and other programs' color themes.
@@ -8474,6 +8509,14 @@ msgstr ""
 #: crates/glint-views/src/components/menus/folder.rs
 #: crates/glint-views/src/components/sidebar/files.rs
 msgid "Move down in sidebar"
+msgstr ""
+
+#: crates/glint-views/src/components/menus/folder.rs
+msgid "Move to Cloud drives"
+msgstr ""
+
+#: crates/glint-views/src/components/menus/folder.rs
+msgid "Move to This PC"
 msgstr ""
 
 #: crates/glint-views/src/components/menus/folder.rs
@@ -11995,8 +12038,9 @@ msgstr ""
 
 #: crates/glint-views/src/components/settings/files.rs
 msgid ""
-"The folders of iCloud Drive, Google Drive and others on this PC, under This "
-"PC. A mirrored Google Drive is found only in your user folder"
+"The folders of iCloud Drive, Google Drive, Proton Drive and others on this "
+"PC, in the Cloud drives section. A mirrored Google Drive is found only in "
+"your user folder"
 msgstr ""
 
 #: crates/glint-views/src/components/settings/files.rs
@@ -14283,6 +14327,10 @@ msgid "{name} is hidden from the sidebar"
 msgstr ""
 
 #: crates/glint-views/src/components/sidebar/interact.rs
+msgid "Rename…"
+msgstr ""
+
+#: crates/glint-views/src/components/sidebar/interact.rs
 #: crates/glint-views/src/components/sidebar/mod.rs
 msgid "Places"
 msgstr ""
@@ -15047,6 +15095,14 @@ msgstr ""
 
 #: crates/glint-views/src/components/style/knobs.rs
 msgid "Pictures, Music and other folders each have a color"
+msgstr ""
+
+#: crates/glint-views/src/components/style/knobs.rs
+msgid "Motion of the light"
+msgstr ""
+
+#: crates/glint-views/src/components/style/knobs.rs
+msgid "Orbits or cycles the accent colors while Glint is in front"
 msgstr ""
 
 #: crates/glint-views/src/components/style/knobs.rs
