@@ -18,9 +18,8 @@
 use crate::unheard::{Unheard, unheard};
 use glint_model::store::{Accent, Backdrop, FontSize, Settings, TextWeight, Theme as ThemeSetting};
 use glint_model::style::{
-    AccentFrom, Address, Backcloth, Buttons, Color, Drawings, Drawn, Film, Glow, GlowMotion, GlowShape, Head, HeadCover,
-    Mirrors,
-    Motif, Names, Rows, SheetShape, Sky, StickOn, Stickers, Strokes, Style, Texture, Tiles, Tones,
+    AccentFrom, Address, Backcloth, Buttons, Color, Drawings, Drawn, Film, Glow, GlowMotion, GlowShape, Head,
+    HeadCover, Mirrors, Motif, Names, Rows, SheetShape, Sky, StickOn, Stickers, Strokes, Style, Texture, Tiles, Tones,
 };
 use glint_model::wallpaper::Percent;
 use gpui_kit::base::Root;

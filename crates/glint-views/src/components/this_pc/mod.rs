@@ -128,6 +128,15 @@ struct DriveSection {
     range: Range<usize>,
 }
 
+/// Snapshot of sidebar settings that `ThisPc` last built drive sections from.
+#[derive(Default, PartialEq, Eq)]
+struct LastSidebar {
+    drive_order: Vec<String>,
+    drive_sections: BTreeMap<String, String>,
+    section_names: BTreeMap<String, String>,
+    clouds_in_sidebar: bool,
+}
+
 /// This PC's view of the explorer. One per pane: the pane shows This PC while its tab is This PC.
 pub struct ThisPc {
     /// The pane (0 or 1) this view is in: its tab is where clicks navigate.
@@ -159,10 +168,7 @@ pub struct ThisPc {
     /// secondary window, which changes nothing there.
     offer_closed: bool,
     /// Sidebar settings this view last built tiles from.
-    last_drive_order: Vec<String>,
-    last_drive_sections: BTreeMap<String, String>,
-    last_section_names: BTreeMap<String, String>,
-    last_clouds_in_sidebar: bool,
+    last_sidebar: LastSidebar,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -184,12 +190,12 @@ impl ThisPc {
                 let Some(s) = state::try_settings(cx) else {
                     return;
                 };
-                let clouds_turned_on = s.clouds.in_sidebar && !this.last_clouds_in_sidebar;
+                let clouds_turned_on = s.clouds.in_sidebar && !this.last_sidebar.clouds_in_sidebar;
                 if this.shows_folders != s.this_pc.folders
-                    || s.sidebar_drive_order != this.last_drive_order
-                    || s.sidebar_drive_sections != this.last_drive_sections
-                    || s.sidebar_section_names != this.last_section_names
-                    || s.clouds.in_sidebar != this.last_clouds_in_sidebar
+                    || s.sidebar_drive_order != this.last_sidebar.drive_order
+                    || s.sidebar_drive_sections != this.last_sidebar.drive_sections
+                    || s.sidebar_section_names != this.last_sidebar.section_names
+                    || s.clouds.in_sidebar != this.last_sidebar.clouds_in_sidebar
                 {
                     this.rebuild(cx);
                 }
@@ -222,10 +228,7 @@ impl ThisPc {
             drop_over: drops::Lit::default(),
             index,
             offer_closed: false,
-            last_drive_order: Vec::new(),
-            last_drive_sections: BTreeMap::new(),
-            last_section_names: BTreeMap::new(),
-            last_clouds_in_sidebar: false,
+            last_sidebar: LastSidebar::default(),
             _subscriptions: subscriptions,
         };
         this.rebuild(cx);
@@ -235,7 +238,7 @@ impl ThisPc {
 
     /// Reads registered cloud drive folders when cloud drives are enabled in settings.
     fn read_clouds(&mut self, cx: &mut Context<Self>) {
-        let enabled = crate::state::try_settings(cx).is_some_and(|s| s.clouds.in_sidebar);
+        let enabled = state::try_settings(cx).is_some_and(|s| s.clouds.in_sidebar);
         if self.clouds_reading || !enabled || cx.try_global::<crate::core_bridge::Core>().is_none() {
             return;
         }
@@ -277,14 +280,12 @@ impl ThisPc {
             };
             (known, explorer.drives().clone())
         };
-        let (drive_order, drive_sections, section_names, clouds_in_sidebar) = crate::state::try_settings(cx)
-            .map(|s| {
-                (
-                    s.sidebar_drive_order.clone(),
-                    s.sidebar_drive_sections.clone(),
-                    s.sidebar_section_names.clone(),
-                    s.clouds.in_sidebar,
-                )
+        let last_sidebar = state::try_settings(cx)
+            .map(|s| LastSidebar {
+                drive_order: s.sidebar_drive_order.clone(),
+                drive_sections: s.sidebar_drive_sections.clone(),
+                section_names: s.sidebar_section_names.clone(),
+                clouds_in_sidebar: s.clouds.in_sidebar,
             })
             .unwrap_or_default();
         let old_known: Vec<FocusHandle> = self.known.iter().map(|k| k.focus.clone()).collect();
@@ -304,13 +305,17 @@ impl ThisPc {
 
         let old_drives: Vec<(Location, FocusHandle)> =
             self.drives.iter().map(|d| (d.path.clone(), d.focus.clone())).collect();
-        let clouds = if clouds_in_sidebar { self.clouds.as_slice() } else { &[] };
+        let clouds = if last_sidebar.clouds_in_sidebar {
+            self.clouds.as_slice()
+        } else {
+            &[]
+        };
         let (drive_tiles, sections) = build_drive_sections(
             &drives,
             clouds,
-            &drive_order,
-            &drive_sections,
-            &section_names,
+            &last_sidebar.drive_order,
+            &last_sidebar.drive_sections,
+            &last_sidebar.section_names,
             &old_drives,
             cx,
         );
@@ -320,10 +325,7 @@ impl ThisPc {
         self.section_bounds
             .resize_with(sections.len(), || Rc::new(RefCell::new(Vec::new())));
         self.sections = sections;
-        self.last_drive_order = drive_order;
-        self.last_drive_sections = drive_sections;
-        self.last_section_names = section_names;
-        self.last_clouds_in_sidebar = clouds_in_sidebar;
+        self.last_sidebar = last_sidebar;
         cx.notify();
     }
 

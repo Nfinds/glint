@@ -37,6 +37,10 @@ pub(crate) enum Policy {
     /// Scoop's record of the version stays right.
     Scoop,
     /// A portable copy, or one Scoop installed for all users: it says a newer version exists and links to it.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "fork builds freeze upstream updates via Policy::Off")
+    )]
     LinkOnly,
     /// The Microsoft Store's copy: the Store keeps it up to date, so it never looks.
     Store,
