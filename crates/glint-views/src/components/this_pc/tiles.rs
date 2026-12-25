@@ -167,7 +167,11 @@ impl ThisPc {
             theme::place_tone(theme::Place::Drive, cx)
         };
         let path = tile.path.text();
-        let mark = crate::art::Emblem::for_drive(tile.kind, &path, nearly);
+        let mark = if tile.cloud {
+            crate::art::Emblem::Cloud
+        } else {
+            crate::art::Emblem::for_drive(tile.kind, &path, nearly)
+        };
         div().mt(space(0.5)).child(crate::art::emblem(
             mark,
             (theme::rem_size(cx) * 2.5).round(),

@@ -193,18 +193,43 @@ impl Workspace {
         start.child(div().when_some(aside, Styled::ml).child(self.mark(cx)))
     }
 
-    /// The end of the bar, before the window's own buttons: what is being shared, and Update while a newer Glint
-    /// is ready. Empty most of the time.
+    /// The end of the bar, before the window's own buttons: what is being shared, Update while a newer Glint
+    /// is ready, and the global Refresh button.
     fn bar_end(cx: &mut Context<Self>) -> impl IntoElement {
+        let refresh = Button::new("workspace-refresh-all")
+            .ghost()
+            .xsmall()
+            .icon(IconName::RotateCw)
+            .accessibility_label(t!("Refresh all"))
+            .tooltip(t!("Refresh drives, cloud folders, search index and current folder"))
+            .on_click(cx.listener(|this, _, _, cx| this.refresh_all(cx)));
         row_start()
             .id("bar-end")
             // Pressing these never drags the window.
             .occlude()
             .flex_none()
             .gap(space(0.5))
-            .px(space(1.))
+            .px(space(0.5))
             // 'Update' while a newer Glint is ready (a spinner while it downloads).
             .children(crate::updater::update_button(cx))
+            .child(refresh)
+    }
+
+    /// Forces a full refresh of drives (including WSL and mounts), cloud folders, Instant Search index status,
+    /// and the active tab's folder listing, search results, or plugin page.
+    fn refresh_all(&mut self, cx: &mut Context<Self>) {
+        let mut on_this_pc = false;
+        Self::explorer(cx, |e, cx| {
+            on_this_pc = e.active_tab().is_some_and(Tab::shows_this_pc);
+            e.refresh_drives(cx).detach();
+        });
+        if !on_this_pc {
+            self.address.update(cx, AddressBar::refresh);
+        }
+        self.sidebar
+            .update(cx, crate::components::sidebar::Sidebar::refresh_clouds);
+        crate::components::status_bar::index::shared_model(cx)
+            .update(cx, crate::components::status_bar::index::IndexModel::refresh);
     }
 
     /// The bar: the mark and the room that moves the window at the start edge (before the address in English, after it in

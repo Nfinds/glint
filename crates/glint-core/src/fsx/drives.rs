@@ -210,6 +210,13 @@ pub(super) fn ask_each(
     letters.iter().map(given).collect()
 }
 
+/// Whether a WSL distribution's `BasePath` exists on disk (handles `\\?\`-prefixed registry values).
+fn base_path_exists(base: &str) -> bool {
+    let trimmed = base.trim();
+    let clean = trimmed.strip_prefix(r"\\?\").unwrap_or(trimmed);
+    clean.is_empty() || Path::new(clean).exists()
+}
+
 /// Installed WSL Linux distributions (`\\wsl.localhost\<name>`), read directly from the registry in
 /// sub-millisecond time without waking the WSL2 VM.
 fn wsl_distros() -> Vec<Drive> {
@@ -224,9 +231,15 @@ fn wsl_distros() -> Vec<Drive> {
         if !sub.starts_with('{') {
             continue;
         }
-        if let Some(name) = glint_win::registry::get_string(&format!(r"{lxss}\{sub}"), "DistributionName") {
+        let key_path = format!(r"{lxss}\{sub}");
+        if let Some(name) = glint_win::registry::get_string(&key_path, "DistributionName") {
             let trimmed = name.trim();
             if !trimmed.is_empty() && !trimmed.to_ascii_lowercase().starts_with("docker-desktop") {
+                if let Some(base) = glint_win::registry::get_string(&key_path, "BasePath")
+                    && !base_path_exists(&base)
+                {
+                    continue;
+                }
                 distros.push(Drive {
                     path: format!(r"\\wsl.localhost\{trimmed}"),
                     label: trimmed.to_string(),
@@ -272,4 +285,22 @@ fn drive_info(letter: char, so_far: &dyn Fn(&Drive)) -> Drive {
     drive.total = space.total;
     drive.free = space.available;
     drive
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base_path_exists_checks_plain_and_verbatim_paths() {
+        let existing = std::env::temp_dir();
+        let existing_str = into_text(existing.as_os_str());
+        let missing = existing.join("glint-nonexistent-wsl-distro-check");
+        let missing_str = into_text(missing.as_os_str());
+        assert!(base_path_exists(&existing_str));
+        assert!(base_path_exists(&format!(r"\\?\{existing_str}")));
+        assert!(!base_path_exists(&missing_str));
+        assert!(!base_path_exists(&format!(r"\\?\{missing_str}")));
+        assert!(base_path_exists(""));
+    }
 }
