@@ -399,6 +399,7 @@ fn the_store_copy_never_looks_and_never_installs(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_debug_build_never_updates(cx: &mut TestAppContext) {
     let _guard = testing::lock();
+    assert_eq!(Policy::detect(), Policy::Off, "fork builds freeze upstream updates");
     let rig = rig(cx, Policy::Off, "0.9.5", false);
     rig.fake.serve("0.99.0", SIG_GOOD);
     check(cx, &rig, true);

@@ -45,24 +45,10 @@ pub(crate) enum Policy {
 }
 
 impl Policy {
-    /// This copy's policy: the Store's first, then debug builds, then by how it was installed.
+    /// Upstream self-updates are frozen in this fork build so custom changes are never overwritten.
     #[must_use]
-    fn detect() -> Policy {
-        if glint_core::store_copy() {
-            Policy::Store
-        } else if cfg!(debug_assertions) {
-            Policy::Off
-        } else if glint_core::installed_by_setup() {
-            Policy::SelfUpdating
-        } else if std::env::current_exe()
-            .ok()
-            .and_then(|exe| scoop::this_copy(&exe))
-            .is_some()
-        {
-            Policy::Scoop
-        } else {
-            Policy::LinkOnly
-        }
+    const fn detect() -> Policy {
+        Policy::Off
     }
 
     /// Whether this copy installs an update itself (the setup program, or Scoop for it).

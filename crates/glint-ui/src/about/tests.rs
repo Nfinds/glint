@@ -429,7 +429,12 @@ fn about_has_no_check_in_the_stores_copy(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn about_has_no_check_in_a_debug_build(cx: &mut TestAppContext) {
-    about_without_updates(cx, crate::updater::Policy::Off, "Updates are off in a debug build");
+    let expected = if cfg!(debug_assertions) {
+        "Updates are off in a debug build"
+    } else {
+        "Updates are disabled in this fork build"
+    };
+    about_without_updates(cx, crate::updater::Policy::Off, expected);
 }
 
 /// The first question of issue #82: where the settings are. The row says so, and opens the folder in a tab of its own.

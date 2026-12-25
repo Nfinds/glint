@@ -17,7 +17,7 @@ impl Updater {
     /// and counts as start-up's look.
     pub(crate) fn start(&mut self, cx: &mut Context<Self>) {
         // A secondary window leaves the updating (and the marks file) to the main process.
-        if crate::platform::secondary::is_secondary() {
+        if crate::platform::secondary::is_secondary() || self.config.policy == Policy::Off {
             return;
         }
         self.answers = Answers::Hold(None);

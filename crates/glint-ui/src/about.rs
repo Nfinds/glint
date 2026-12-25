@@ -240,7 +240,12 @@ impl About {
             return hint_only(t!("The Microsoft Store keeps Glint up to date"));
         }
         if policy == Policy::Off {
-            return hint_only(t!("Updates are off in a debug build"));
+            let hint = if cfg!(debug_assertions) {
+                t!("Updates are off in a debug build")
+            } else {
+                t!("Updates are disabled in this fork build")
+            };
+            return hint_only(hint);
         }
         if let Some(available) = available {
             let (title, base, label) = install_words(&available, policy, &install, quiet, waits);
