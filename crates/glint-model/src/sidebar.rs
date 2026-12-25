@@ -256,6 +256,17 @@ pub fn set_drive_section(
 /// Orders `items` according to `saved` (case-insensitive key match), preserving relative order for any item not listed.
 #[must_use]
 pub fn order_drives<T>(items: Vec<T>, key: impl Fn(&T) -> &str, saved: &[String]) -> Vec<T> {
+    order_by_keys(items, key, saved)
+}
+
+/// Orders built-in Quick access items according to `saved` (case-insensitive code match), preserving relative order for
+/// any item not listed.
+#[must_use]
+pub fn order_quick<T>(items: Vec<T>, key: impl Fn(&T) -> &str, saved: &[String]) -> Vec<T> {
+    order_by_keys(items, key, saved)
+}
+
+fn order_by_keys<T>(items: Vec<T>, key: impl Fn(&T) -> &str, saved: &[String]) -> Vec<T> {
     if saved.is_empty() {
         return items;
     }
@@ -279,6 +290,16 @@ pub fn order_drives<T>(items: Vec<T>, key: impl Fn(&T) -> &str, saved: &[String]
 /// Moves `from` to the position of `to` within `section_keys`, updating `saved` while keeping entries from other
 /// sections or unplugged drives intact. Clears `saved` if the result matches `default_keys`.
 pub fn reorder_drive(from: &str, to: &str, section_keys: &[String], default_keys: &[String], saved: &mut Vec<String>) {
+    reorder_by_keys(from, to, section_keys, default_keys, saved);
+}
+
+/// Moves `from` to the position of `to` within `section_keys` for built-in Quick access items, keeping hidden or
+/// currently absent entries intact. Clears `saved` if the result matches `default_keys`.
+pub fn reorder_quick(from: &str, to: &str, section_keys: &[String], default_keys: &[String], saved: &mut Vec<String>) {
+    reorder_by_keys(from, to, section_keys, default_keys, saved);
+}
+
+fn reorder_by_keys(from: &str, to: &str, section_keys: &[String], default_keys: &[String], saved: &mut Vec<String>) {
     let Some(from_idx) = section_keys.iter().position(|k| k.eq_ignore_ascii_case(from)) else {
         return;
     };
@@ -667,5 +688,29 @@ mod tests {
         SidebarSection::ThisPc.set_custom_name(&mut names, "Festplatten", "Dieser PC");
         SidebarSection::ThisPc.set_custom_name(&mut names, "This PC", "Dieser PC");
         assert_eq!(names, BTreeMap::new());
+    }
+
+    #[test]
+    fn quick_access_items_are_ordered_and_cleared_when_returned_to_default() {
+        let items = vec!["recent", "gallery", "desktop", "documents", "downloads"];
+        let saved = ["downloads", "recent"].map(String::from).to_vec();
+        assert_eq!(
+            order_quick(items, |s| s, &saved),
+            ["downloads", "recent", "gallery", "desktop", "documents"]
+        );
+
+        let visible = ["recent", "desktop", "documents", "downloads"].map(String::from);
+        let defaults = visible.clone();
+        let mut kept = vec!["gallery".to_string(), "recent".to_string()];
+        reorder_quick("downloads", "desktop", &visible, &defaults, &mut kept);
+        assert_eq!(kept, ["gallery", "recent", "downloads", "desktop", "documents"]);
+
+        // Without extra entries, moving back to default clears saved order.
+        let mut only = Vec::new();
+        reorder_quick("downloads", "desktop", &visible, &defaults, &mut only);
+        assert_eq!(only, ["recent", "downloads", "desktop", "documents"]);
+        let current = only.clone();
+        reorder_quick("downloads", "documents", &current, &defaults, &mut only);
+        assert_eq!(only, Vec::<String>::new());
     }
 }

@@ -1222,6 +1222,51 @@ fn a_drives_menu_reorders_it_and_moves_it_between_this_pc_and_cloud_drives() {
 }
 
 #[test]
+fn a_quick_access_items_menu_reorders_it() {
+    let _guard = english();
+    let docs = Location::parse("C:\\Users\\me\\Documents");
+    let siblings = ["recent", "desktop", "documents", "downloads"]
+        .map(String::from)
+        .to_vec();
+    let defaults = siblings.clone();
+    let menu = folder_menu(
+        &docs,
+        false,
+        &FolderCtx {
+            seat: SidebarSeat {
+                quick: Some(QuickSeat {
+                    code: "documents".into(),
+                    above: Some("desktop".into()),
+                    below: Some("downloads".into()),
+                    siblings: siblings.clone(),
+                    defaults: defaults.clone(),
+                }),
+                ..SidebarSeat::default()
+            },
+            ..FolderCtx::default()
+        },
+    );
+    assert_eq!(
+        find(&menu, "Move up in sidebar").map(|e| e.run.clone()),
+        Some(Run::Do(Task::MoveQuick {
+            code: "documents".into(),
+            target: "desktop".into(),
+            siblings: siblings.clone(),
+            defaults: defaults.clone(),
+        }))
+    );
+    assert_eq!(
+        find(&menu, "Move down in sidebar").map(|e| e.run.clone()),
+        Some(Run::Do(Task::MoveQuick {
+            code: "documents".into(),
+            target: "downloads".into(),
+            siblings,
+            defaults,
+        }))
+    );
+}
+
+#[test]
 fn a_place_glint_put_in_the_sidebar_is_hidden_from_its_own_menu_there() {
     let _guard = english();
     let on = |part: SidebarPart| FolderCtx {

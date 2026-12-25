@@ -310,6 +310,9 @@ pub struct Settings {
     /// Drives and cloud folders in the order the person put them in, by root/path (case-insensitive).
     /// Not written while empty.
     pub sidebar_drive_order: Vec<String>,
+    /// Built-in Quick access items in the order the person put them in, by part code (`"recent"`, `"gallery"`,
+    /// `"desktop"`, ...). Not written while empty.
+    pub sidebar_quick_order: Vec<String>,
     /// Manual section overrides for drive letters (`"thisPc"` or `"cloudDrives"`), keyed by drive root.
     /// Not written while empty.
     pub sidebar_drive_sections: BTreeMap<String, String>,
@@ -758,6 +761,7 @@ impl Default for Settings {
             sidebar_hidden: Vec::new(),
             sidebar_order: Vec::new(),
             sidebar_drive_order: Vec::new(),
+            sidebar_quick_order: Vec::new(),
             sidebar_drive_sections: BTreeMap::new(),
             sidebar_section_names: BTreeMap::new(),
             quick_renames: strings(&QUICK_RENAMES),
@@ -888,6 +892,7 @@ impl Settings {
             is_chosen(&self.sidebar_hidden),
             is_chosen(&self.sidebar_order),
             is_chosen(&self.sidebar_drive_order),
+            is_chosen(&self.sidebar_quick_order),
             is_chosen(&self.sidebar_drive_sections),
             is_chosen(&self.sidebar_section_names),
             self.clouds.in_sidebar,
@@ -993,6 +998,7 @@ impl Serialize for Settings {
         write_chosen(&mut out, "sidebarHidden", &self.sidebar_hidden)?;
         write_chosen(&mut out, "sidebarOrder", &self.sidebar_order)?;
         write_chosen(&mut out, "sidebarDriveOrder", &self.sidebar_drive_order)?;
+        write_chosen(&mut out, "sidebarQuickOrder", &self.sidebar_quick_order)?;
         write_chosen(&mut out, "sidebarDriveSections", &self.sidebar_drive_sections)?;
         write_chosen(&mut out, "sidebarSectionNames", &self.sidebar_section_names)?;
         write_chosen(&mut out, "sidebarClouds", &self.clouds.in_sidebar)?;
@@ -1108,6 +1114,7 @@ lenient_deserialize!(Settings {
     "sidebarHidden" => sidebar_hidden,
     "sidebarOrder" => sidebar_order,
     "sidebarDriveOrder" => sidebar_drive_order,
+    "sidebarQuickOrder" => sidebar_quick_order,
     "sidebarDriveSections" => sidebar_drive_sections,
     "sidebarSectionNames" => sidebar_section_names,
     "sidebarClouds" => clouds.in_sidebar,

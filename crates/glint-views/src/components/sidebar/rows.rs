@@ -491,6 +491,8 @@ pub(super) struct Inputs<'a> {
     pub order: &'a [String],
     /// Drives and cloud folders in the order the person put them in (`settings.sidebar_drive_order`).
     pub drive_order: &'a [String],
+    /// Built-in Quick access items in the order the person put them in (`settings.sidebar_quick_order`).
+    pub quick_order: &'a [String],
     /// Manual section overrides for drive letters (`settings.sidebar_drive_sections`).
     pub drive_sections: &'a BTreeMap<String, String>,
     /// Custom titles for sidebar sections (`settings.sidebar_section_names`).
@@ -617,6 +619,7 @@ pub(super) fn build_edit_rows(i: &Inputs) -> Vec<Row> {
     if !i.hidden.is_empty()
         || !i.order.is_empty()
         || !i.drive_order.is_empty()
+        || !i.quick_order.is_empty()
         || !i.drive_sections.is_empty()
         || !i.section_names.is_empty()
     {
@@ -724,6 +727,23 @@ fn offered(i: &Inputs, folder: &Location) -> Place {
 /// there. As tiles they are two to a line and have no tree (a tile has no room to hang folders from); as a list each
 /// opens its folders as a drive does.
 fn push_quick_access(rows: &mut Vec<Row>, i: &Inputs) {
+    enum QuickKind<'a> {
+        Recent,
+        Gallery,
+        Known(&'a KnownFolder, Location),
+    }
+
+    struct QuickItem<'a> {
+        part: SidebarPart,
+        kind: QuickKind<'a>,
+    }
+
+    impl QuickItem<'_> {
+        fn code(&self) -> &str {
+            self.part.code()
+        }
+    }
+
     let (recent, gallery) = (i.shows(&SidebarPart::Recent), i.shows(&SidebarPart::Gallery));
     let known = i.known.iter().filter(|k| i.shows(&SidebarPart::Known(k.id)));
     let known: Vec<(&KnownFolder, Location)> = known.map(|k| (k, Location::from_path(&k.path))).collect();
@@ -731,8 +751,27 @@ fn push_quick_access(rows: &mut Vec<Row>, i: &Inputs) {
     let mut pins = i.pins_of(SidebarSection::QuickAccess);
     pins.retain(|p| !known.iter().any(|(_, place)| place.same(p)));
     let files = i.files_of(SidebarSection::QuickAccess);
+
+    let mut items = Vec::new();
+    if recent {
+        items.push(QuickItem {
+            part: SidebarPart::Recent,
+            kind: QuickKind::Recent,
+        });
+    }
+    if gallery {
+        items.push(QuickItem {
+            part: SidebarPart::Gallery,
+            kind: QuickKind::Gallery,
+        });
+    }
+    items.extend(known.into_iter().map(|(k, place)| QuickItem {
+        part: SidebarPart::Known(k.id),
+        kind: QuickKind::Known(k, place),
+    }));
+
     // With every place of it hidden, the section has nothing to title.
-    if !recent && !gallery && known.is_empty() && pins.is_empty() && files.is_empty() {
+    if items.is_empty() && pins.is_empty() && files.is_empty() {
         return;
     }
     let tile = i.tiles.quick_access;
@@ -765,49 +804,53 @@ fn push_quick_access(rows: &mut Vec<Row>, i: &Inputs) {
             other_section: None,
         })
     };
-    if recent {
-        rows.push(view(
-            Glyph::Recent,
-            glint_model::english!("Recent"),
-            location::Place::Recent,
-            i.location.is_recent(),
-            glint_model::english!("The files you opened lately, here or in any app, newest first"),
-        ));
-    }
-    if gallery {
-        rows.push(view(
-            Glyph::Gallery,
-            glint_model::english!("Gallery"),
-            location::Place::Gallery,
-            i.location.is_gallery(),
-            glint_model::english!("Your photos and videos, newest first by when each was taken"),
-        ));
-    }
-    for (k, place) in known {
-        let tree = if tile { None } else { i.tree_of(&place) };
-        rows.push(Row::Place(Place {
-            glyph: Glyph::Known(k.id),
-            label: Label::Fixed(k.name),
-            location: place.clone(),
-            active: i.here(&place),
-            // The tooltip shows the path as text.
-            detail: place.text().into_owned().into(),
-            tree,
-            capacity: None,
-            eject: None,
-            added: None,
-            gutter: i.folder_tree && !tile,
-            tile,
-            other_section: None,
-        }));
-        if tree.is_some() {
-            push_kids(rows, i, &place, 0);
+    let ordered = glint_model::sidebar::order_quick(items, QuickItem::code, i.quick_order);
+    for item in ordered {
+        match item.kind {
+            QuickKind::Recent => rows.push(view(
+                Glyph::Recent,
+                glint_model::english!("Recent"),
+                location::Place::Recent,
+                i.location.is_recent(),
+                glint_model::english!("The files you opened lately, here or in any app, newest first"),
+            )),
+            QuickKind::Gallery => rows.push(view(
+                Glyph::Gallery,
+                glint_model::english!("Gallery"),
+                location::Place::Gallery,
+                i.location.is_gallery(),
+                glint_model::english!("Your photos and videos, newest first by when each was taken"),
+            )),
+            QuickKind::Known(k, place) => push_known(rows, i, k, &place, tile),
         }
     }
     for p in pins {
         push_pin(rows, i, p, tile);
     }
     push_files(rows, i, &files, tile);
+}
+
+/// A Windows known folder in Quick access, with any open subfolders in its tree.
+fn push_known(rows: &mut Vec<Row>, i: &Inputs, k: &KnownFolder, place: &Location, tile: bool) {
+    let tree = if tile { None } else { i.tree_of(place) };
+    rows.push(Row::Place(Place {
+        glyph: Glyph::Known(k.id),
+        label: Label::Fixed(k.name),
+        location: place.clone(),
+        active: i.here(place),
+        // The tooltip shows the path as text.
+        detail: place.text().into_owned().into(),
+        tree,
+        capacity: None,
+        eject: None,
+        added: None,
+        gutter: i.folder_tree && !tile,
+        tile,
+        other_section: None,
+    }));
+    if tree.is_some() {
+        push_kids(rows, i, place, 0);
+    }
 }
 
 /// The pinned folders on this PC, then the pinned groups, then the pinned files. A group has a line of its own also where
@@ -1385,6 +1428,7 @@ mod tests {
         hidden: Vec<String>,
         order: Vec<String>,
         drive_order: Vec<String>,
+        quick_order: Vec<String>,
         drive_sections: BTreeMap<String, String>,
         section_names: BTreeMap<String, String>,
         offer: Option<Offer>,
@@ -1423,6 +1467,7 @@ mod tests {
                 hidden: Vec::new(),
                 order: Vec::new(),
                 drive_order: Vec::new(),
+                quick_order: Vec::new(),
                 drive_sections: BTreeMap::new(),
                 section_names: BTreeMap::new(),
                 offer: None,
@@ -1461,6 +1506,7 @@ mod tests {
                 hidden: &self.hidden,
                 order: &self.order,
                 drive_order: &self.drive_order,
+                quick_order: &self.quick_order,
                 drive_sections: &self.drive_sections,
                 section_names: &self.section_names,
                 tree: &self.tree,
@@ -2789,5 +2835,19 @@ mod tests {
             })
             .expect("E:\\ in edit rows");
         assert!(!e_row.shown);
+    }
+
+    #[test]
+    fn quick_order_reorders_builtin_quick_access_items_and_keeps_pins_after_them() {
+        let mut world = World::new();
+        world.quick_order = ["documents", "recent"].map(String::from).to_vec();
+        world.quick_pins.insert(r"D:\Work\تقارير".into());
+        let rows = describe(&world.rows("", false));
+        assert_eq!(
+            &rows[..6],
+            ["# Quick access", "Documents", "Recent", "Gallery", "Home", "تقارير"]
+        );
+        let edit = world.edit_rows();
+        assert!(edit.contains(&Row::Reset));
     }
 }

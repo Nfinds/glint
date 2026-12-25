@@ -139,6 +139,7 @@ fn the_edit_works_from_the_keyboard_and_reset_puts_everything_back(cx: &mut Test
     w.cx.update(|_, cx| {
         state::update(cx, |s| {
             s.sidebar_drive_order = vec!["E:\\".into(), "C:\\".into()];
+            s.sidebar_quick_order = vec!["documents".into(), "recent".into()];
             s.sidebar_drive_sections.insert("E:\\".into(), "cloudDrives".into());
             s.sidebar_section_names.insert("thisPc".into(), "Festplatten".into());
         });
@@ -150,6 +151,7 @@ fn the_edit_works_from_the_keyboard_and_reset_puts_everything_back(cx: &mut Test
     w.cx.update(|_, cx| {
         let s = state::settings(cx);
         assert_eq!(s.sidebar_drive_order, Vec::<String>::new());
+        assert_eq!(s.sidebar_quick_order, Vec::<String>::new());
         assert_eq!(s.sidebar_drive_sections, BTreeMap::new());
         assert_eq!(s.sidebar_section_names, BTreeMap::new());
     });

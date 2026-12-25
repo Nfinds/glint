@@ -175,6 +175,7 @@ fn expected() -> AppState {
             sidebar_hidden: Vec::new(),
             sidebar_order: Vec::new(),
             sidebar_drive_order: Vec::new(),
+            sidebar_quick_order: Vec::new(),
             sidebar_drive_sections: BTreeMap::new(),
             sidebar_section_names: BTreeMap::new(),
             quick_renames: strings(&["{name}_old"]),

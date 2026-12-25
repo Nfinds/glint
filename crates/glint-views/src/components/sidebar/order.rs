@@ -22,7 +22,9 @@ use crate::explorer::try_explorer;
 use crate::kit::prelude::*;
 use crate::{state, theme};
 use glint_model::location::Location;
-use glint_model::sidebar::{SidebarPart, SidebarSection, place_drive_before, reorder_drive, set_drive_section};
+use glint_model::sidebar::{
+    SidebarPart, SidebarSection, place_drive_before, reorder_drive, reorder_quick, set_drive_section,
+};
 use glint_model::store::PinKind;
 use std::ops::Range;
 use theme::Tokens;
@@ -41,6 +43,8 @@ pub(super) enum Movable {
         path: String,
         other_section: Option<SidebarSection>,
     },
+    /// A built-in Quick access item (`Recent`, `Gallery`, or a known folder), by its `SidebarPart` code.
+    Quick(String),
 }
 
 impl Movable {
@@ -50,12 +54,16 @@ impl Movable {
             Row::Heading { section, .. } => Some(Self::Section(*section)),
             Row::Place(place) if place.is_file() => Some(Self::File(place.location.clone())),
             Row::Place(place) if place.is_pin() => Some(Self::Pin(place.location.clone())),
-            Row::Place(place) if place.added.is_none() && matches!(place.glyph, Glyph::Drive(_) | Glyph::Cloud) => {
-                Some(Self::Drive {
+            Row::Place(place) if place.added.is_none() => match place.glyph {
+                Glyph::Recent => Some(Self::Quick(SidebarPart::Recent.code().to_owned())),
+                Glyph::Gallery => Some(Self::Quick(SidebarPart::Gallery.code().to_owned())),
+                Glyph::Known(id) => Some(Self::Quick(SidebarPart::Known(id).code().to_owned())),
+                Glyph::Drive(_) | Glyph::Cloud => Some(Self::Drive {
                     path: place.location.text().into_owned(),
                     other_section: place.other_section,
-                })
-            }
+                }),
+                Glyph::RecycleBin | Glyph::Folder | Glyph::File | Glyph::Plugin(_) => None,
+            },
             _ => None,
         }
     }
@@ -63,7 +71,7 @@ impl Movable {
     /// The pinned place, and which kind of one, where it is one.
     fn pin(&self) -> Option<(&Location, PinKind)> {
         match self {
-            Self::Section(_) | Self::Drive { .. } => None,
+            Self::Section(_) | Self::Drive { .. } | Self::Quick(_) => None,
             Self::Pin(place) => Some((place, PinKind::Folder)),
             Self::File(place) => Some((place, PinKind::File)),
         }
@@ -93,6 +101,14 @@ impl Movable {
 pub fn move_drive(path: &str, target: &str, siblings: &[String], defaults: &[String], cx: &mut App) {
     state::update(cx, |s| {
         reorder_drive(path, target, siblings, defaults, &mut s.sidebar_drive_order);
+    });
+}
+
+/// Moves a built-in Quick access item to `target`'s position inside `siblings`. Clears saved order when it matches
+/// `defaults`.
+pub fn move_quick(code: &str, target: &str, siblings: &[String], defaults: &[String], cx: &mut App) {
+    state::update(cx, |s| {
+        reorder_quick(code, target, siblings, defaults, &mut s.sidebar_quick_order);
     });
 }
 
@@ -315,6 +331,36 @@ impl Sidebar {
         glint_model::sidebar::order_drives(defaults, String::as_str, &state::settings(cx).sidebar_drive_order)
     }
 
+    /// The built-in Quick access items under the title `title`, by their rows.
+    fn quick_under(&self, title: usize) -> Vec<usize> {
+        self.rows_with(title)
+            .filter(|&ix| matches!(self.rows.get(ix).and_then(Movable::of), Some(Movable::Quick(_))))
+            .collect()
+    }
+
+    /// The built-in Quick access part codes under the title `title`, in their current order.
+    pub(super) fn quick_keys_under(&self, title: usize) -> Vec<String> {
+        self.quick_under(title)
+            .into_iter()
+            .filter_map(|ix| match self.rows.get(ix).and_then(Movable::of) {
+                Some(Movable::Quick(code)) => Some(code),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The built-in Quick access part codes in their default order (without `sidebar_quick_order`).
+    pub(super) fn default_quick_keys(&self, include_hidden: bool, cx: &App) -> Vec<String> {
+        let s = state::settings(cx);
+        let e = self.explorer.read(cx);
+        [SidebarPart::Recent, SidebarPart::Gallery]
+            .into_iter()
+            .chain(e.known_folders().iter().map(|k| SidebarPart::Known(k.id)))
+            .filter(|part| include_hidden || !part.is_hidden(&s.sidebar_hidden))
+            .map(|part| part.code().to_owned())
+            .collect()
+    }
+
     /// The row at `at`, a point of the window, and whether that is on its second half: the lower one, or a tile's
     /// farther one along the line. Below them all is the end of them.
     fn row_at(&self, at: Point<Pixels>) -> Option<(usize, bool)> {
@@ -369,6 +415,13 @@ impl Sidebar {
                 return self.landing_drive_in(section, *other_section, (under, second_half));
             }
             drives
+        } else if matches!(dragged, Movable::Quick(_)) {
+            let (title, _) = self.title_of(under)?;
+            let quick = self.quick_under(title);
+            if !quick.contains(&from) {
+                return None;
+            }
+            quick
         } else {
             (0..self.rows.len()).filter(|&ix| self.rows[ix].is_title()).collect()
         };
@@ -482,7 +535,7 @@ impl Sidebar {
                     .filter_map(Movable::of)
                     .find_map(|next| match next {
                         Movable::Drive { path, .. } => Some(path),
-                        Movable::Section(_) | Movable::Pin(_) | Movable::File(_) => None,
+                        Movable::Section(_) | Movable::Pin(_) | Movable::File(_) | Movable::Quick(_) => None,
                     });
                 let target_keys = self
                     .title_of(landing.row)
@@ -499,6 +552,16 @@ impl Sidebar {
                     let siblings = self.drive_keys_under(title);
                     let defaults = self.default_drive_keys_in(section, self.editing, cx);
                     move_drive(path, &to, &siblings, &defaults, cx);
+                }
+            }
+            (Movable::Quick(code), None) => {
+                if let (Some(Movable::Quick(to)), Some((title, _))) = (
+                    self.rows.get(landing.row).and_then(Movable::of),
+                    self.title_of(landing.row),
+                ) {
+                    let siblings = self.quick_keys_under(title);
+                    let defaults = self.default_quick_keys(self.editing, cx);
+                    move_quick(code, &to, &siblings, &defaults, cx);
                 }
             }
             (what, _) => {
@@ -528,6 +591,13 @@ impl Sidebar {
                     let siblings = self.drive_keys_under(title);
                     let defaults = self.default_drive_keys_in(section, self.editing, cx);
                     move_drive(path, to, &siblings, &defaults, cx);
+                }
+            }
+            (Movable::Quick(code), Movable::Quick(to)) => {
+                if let Some((title, _)) = self.title_of(ix) {
+                    let siblings = self.quick_keys_under(title);
+                    let defaults = self.default_quick_keys(self.editing, cx);
+                    move_quick(code, to, &siblings, &defaults, cx);
                 }
             }
             _ => what.take_place_of(&target, window, cx),

@@ -57,7 +57,7 @@ use glint_model::plugins::Plugin;
 use glint_model::sidebar::{SidebarPart, SidebarSection};
 use glint_model::store::{CloudSettings, PinKind, PinnedSet, RemoteConnection, SavedSearch};
 use order::Landing;
-pub use order::{DraggedPlace, move_drive, place_is_dragged, put_drive};
+pub use order::{DraggedPlace, move_drive, move_quick, place_is_dragged, put_drive};
 use rows::{
     Inputs, Label, LabelRow, Line, Offer, Row, Tiled, build_edit_rows, build_rows, is_label, lines as lay_out,
     shown_labels, shown_tags,
@@ -210,6 +210,7 @@ struct Seen {
     hidden: Vec<String>,
     order: Vec<String>,
     drive_order: Vec<String>,
+    quick_order: Vec<String>,
     drive_sections: BTreeMap<String, String>,
     section_names: BTreeMap<String, String>,
     pinned: Vec<Location>,
@@ -531,7 +532,19 @@ impl Sidebar {
                 listing,
             )
         };
-        let (switches, tiles, folded, hidden, order, drive_order, drive_sections, section_names, labels, exclusions) = {
+        let (
+            switches,
+            tiles,
+            folded,
+            hidden,
+            order,
+            drive_order,
+            quick_order,
+            drive_sections,
+            section_names,
+            labels,
+            exclusions,
+        ) = {
             let s = state::settings(cx);
             (
                 Switches {
@@ -544,6 +557,7 @@ impl Sidebar {
                 s.sidebar_hidden.clone(),
                 s.sidebar_order.clone(),
                 s.sidebar_drive_order.clone(),
+                s.sidebar_quick_order.clone(),
                 s.sidebar_drive_sections.clone(),
                 s.sidebar_section_names.clone(),
                 s.labels.clone(),
@@ -575,6 +589,7 @@ impl Sidebar {
             hidden,
             order,
             drive_order,
+            quick_order,
             drive_sections,
             section_names,
             pinned,
@@ -703,6 +718,7 @@ impl Sidebar {
             hidden: &now.hidden,
             order: &now.order,
             drive_order: &now.drive_order,
+            quick_order: &now.quick_order,
             drive_sections: &now.drive_sections,
             section_names: &now.section_names,
             tree: &self.tree,
@@ -766,6 +782,7 @@ impl Sidebar {
             && seen.hidden == s.sidebar_hidden
             && seen.order == s.sidebar_order
             && seen.drive_order == s.sidebar_drive_order
+            && seen.quick_order == s.sidebar_quick_order
             && seen.drive_sections == s.sidebar_drive_sections
             && seen.section_names == s.sidebar_section_names
             && seen.exclusions == s.find_exclusions
