@@ -748,6 +748,7 @@ fn fake_index(status: Index, enable: Result<Index, IndexError>) -> (Source, Arc<
 fn volume(name: &str, scanning: bool, error: bool, progress: u64, total: u64) -> Volume {
     Volume {
         drive: name.into(),
+        ready: !scanning && !error,
         scanning,
         error,
         progress,

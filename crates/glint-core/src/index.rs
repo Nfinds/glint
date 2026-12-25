@@ -75,6 +75,9 @@ fn may_change() -> Result<(), OnlyAsks> {
     can_change().then_some(()).ok_or(OnlyAsks)
 }
 
+/// This app's version, for comparing with a running index service.
+pub const APP_VERSION: &str = glint_index::VERSION;
+
 pub(crate) fn info() -> IndexInfo {
     use glint_index::client::{self, Error};
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -83,7 +86,7 @@ pub(crate) fn info() -> IndexInfo {
     // doesn't: the service would stay on this PC for a Glint that isn't.
     static CLAIMED: AtomicBool = AtomicBool::new(false);
     let mut info = IndexInfo {
-        app_version: glint_index::VERSION,
+        app_version: APP_VERSION,
         ..Default::default()
     };
     let status = if can_change() && crate::store_package().is_none() && !CLAIMED.load(Ordering::SeqCst) {

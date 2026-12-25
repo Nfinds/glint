@@ -53,6 +53,7 @@ fn fake_index(answer: Index, enable: Result<Index, IndexError>) -> (Source, Answ
 fn done(drive: &str) -> Volume {
     Volume {
         drive: drive.into(),
+        ready: true,
         scanning: false,
         error: false,
         progress: 0,
@@ -63,6 +64,7 @@ fn done(drive: &str) -> Volume {
 fn scanning(progress: u64, total: u64) -> Volume {
     Volume {
         drive: "C:".into(),
+        ready: false,
         scanning: true,
         error: false,
         progress,
@@ -900,4 +902,43 @@ fn a_file_being_written_is_heard_as_the_facts_of_one_thing() {
     let said = |language| speaking(language, || written_label("a.txt", "12 KB", "just now"));
     assert_eq!(said(Language::En), "a.txt, 12 KB, just now");
     assert_eq!(said(Language::Pseudo), "[[a.txt, 12 KB ·], just now ·]");
+}
+
+#[gpui_kit::test]
+fn ready_drives_from_status_bar_trigger_automatic_folder_sizes(cx: &mut TestAppContext) {
+    let _guard = testing::lock();
+    let mut setup = setup(
+        cx,
+        index(IndexState::On, vec![scanning(50, 100)]),
+        Ok(index(IndexState::On, vec![done("C:")])),
+    );
+    setup.disk.set_indexed("C:\\a");
+    setup.disk.set_indexed("C:\\b");
+    go(&mut setup, "C:\\a");
+    assert!(
+        setup
+            .explorer
+            .read_with(&setup.visual, |e, _| e.size_run(&Location::parse("C:\\a")).is_none()),
+        "no automatic sizes while drive is scanning"
+    );
+
+    *setup.answer.lock().unwrap_or_else(PoisonError::into_inner) = index(IndexState::On, vec![done("C:")]);
+    setup
+        .bar
+        .update(&mut setup.visual, |bar, cx| bar.index.update(cx, IndexModel::refresh));
+    settle(&mut setup.visual, |cx| {
+        setup
+            .explorer
+            .read_with(cx, |e, _| e.size_run(&Location::parse("C:\\a")).is_some())
+    });
+    setup.explorer.read_with(&setup.visual, |e, _| {
+        let run = e.size_run(&Location::parse("C:\\a")).expect("auto sized");
+        assert_eq!((run.engine.as_str(), run.running), ("index", false));
+    });
+
+    go(&mut setup, "C:\\b");
+    setup.explorer.read_with(&setup.visual, |e, _| {
+        let run = e.size_run(&Location::parse("C:\\b")).expect("auto sized on open");
+        assert_eq!((run.engine.as_str(), run.running), ("index", false));
+    });
 }

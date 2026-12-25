@@ -482,6 +482,7 @@ mod tests {
     ) -> crate::components::status_bar::index::Volume {
         crate::components::status_bar::index::Volume {
             drive: name.into(),
+            ready: !scanning && !error,
             scanning,
             error,
             progress,

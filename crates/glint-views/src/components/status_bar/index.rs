@@ -30,6 +30,8 @@ pub use glint_core::index::IndexState;
 pub struct Volume {
     /// The drive, e.g. "C:".
     pub drive: String,
+    /// The drive is indexed and ready to answer.
+    pub ready: bool,
     /// The service is reading the drive (its state is "scanning").
     pub scanning: bool,
     /// The service couldn't index the drive.
@@ -90,6 +92,27 @@ impl Index {
             None
         }
     }
+
+    /// Converts this status snapshot into the [`crate::explorer::SearchIndex`] consumed by `Explorer`.
+    #[must_use]
+    pub fn to_search_index(&self) -> crate::explorer::SearchIndex {
+        let on = self.state == IndexState::On;
+        crate::explorer::SearchIndex {
+            on,
+            can_turn_on: self.can_turn_on(),
+            outdated: crate::explorer::SearchIndex::outdated_by(
+                on,
+                self.version.as_deref(),
+                glint_core::index::APP_VERSION,
+            ),
+            ready: self
+                .volumes
+                .iter()
+                .filter(|v| v.ready)
+                .map(|v| v.drive.to_uppercase())
+                .collect(),
+        }
+    }
 }
 
 /// glint-core's answer, as the status bar's [`Index`].
@@ -103,6 +126,7 @@ impl From<&glint_core::index::IndexInfo> for Index {
                 .iter()
                 .map(|v| Volume {
                     drive: v.volume.clone(),
+                    ready: v.state == VolumeState::Ready,
                     scanning: v.state == VolumeState::Scanning,
                     error: v.state == VolumeState::Error,
                     progress: v.progress,
@@ -416,6 +440,7 @@ mod tests {
     fn volume(state: &str, progress: u64, total: u64) -> Volume {
         Volume {
             drive: "C:".into(),
+            ready: state == "ready",
             scanning: state == "scanning",
             error: state == "error",
             progress,
@@ -494,5 +519,32 @@ mod tests {
             error: None,
         };
         assert_eq!(stopped.next_poll(), None, "only a running service is asked again");
+    }
+
+    #[test]
+    fn converts_status_to_search_index_with_only_ready_drives_uppercased() {
+        let info = Index {
+            state: IndexState::On,
+            version: Some("0.1.0".into()),
+            volumes: vec![
+                Volume {
+                    drive: "c:".into(),
+                    ready: true,
+                    scanning: false,
+                    error: false,
+                    progress: 0,
+                    progress_total: 0,
+                },
+                volume("scanning", 1, 2),
+                volume("error", 0, 0),
+                volume("unknown", 0, 0),
+            ],
+            error: None,
+        };
+        let converted = info.to_search_index();
+        assert!(converted.on);
+        assert!(!converted.can_turn_on);
+        assert!(converted.outdated);
+        assert_eq!(converted.ready, ["C:"]);
     }
 }
